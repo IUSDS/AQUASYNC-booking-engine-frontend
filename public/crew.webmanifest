@@ -1,0 +1,13 @@
+{
+  "name": "AquaSync Crew",
+  "short_name": "Crew",
+  "description": "Your trips, offers and manifests — with or without signal.",
+  "id": "/crew-app",
+  "start_url": "/crew-app",
+  "scope": "/crew-app",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eaf0f8",
+  "theme_color": "#2463e8",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

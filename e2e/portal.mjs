@@ -1,0 +1,360 @@
+// My Trips, the customer portal (PRD §10): magic-link sign-in with the inbox, used and expired states; the trips
+// list with next steps; booking detail with the payment schedule and pay now, documents signed with a drawn
+// signature, a reschedule request answered by the office, and cancelling with the refund preview; saved quotes
+// booked online; profile, consents and privacy requests; branding; and one customer never seeing another's trips.
+// Run with the dev server up: `npm run dev:sample -- --port 5199`, then `npm run e2e`.
+import { browserFor, BASE, SHOTS } from './env.mjs'
+const browser = await browserFor()
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+let pass = 0
+let fail = 0
+const check = (name, ok, detail = '') => {
+  if (ok) pass++
+  else fail++
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  — ${String(detail).slice(0, 400)}`}`)
+}
+const go = async (url, waitFor) => {
+  await page.evaluate((u) => {
+    window.history.pushState({ usr: null, key: Math.random().toString(36).slice(2), idx: window.history.length + 1 }, '', u)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  }, url)
+  if (waitFor) await page.getByText(waitFor, { exact: false }).first().waitFor({ timeout: 8000 })
+  await page.waitForTimeout(250)
+}
+const main = () => page.locator('main')
+const text = async () => (await main().innerText()).replace(/\s+/g, ' ')
+const dialog = () => page.locator('dialog[open]')
+const dtext = async () => (await dialog().innerText()).replace(/\s+/g, ' ')
+const toast = async () => (await page.locator('[role="status"]').allInnerTexts()).join(' | ')
+const run = async (name, fn) => {
+  try {
+    await fn()
+  } catch (e) {
+    check(name, false, e)
+    if (await dialog().count()) await page.keyboard.press('Escape')
+  }
+}
+const STORE = `(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/api/store.js')) ?? '/src/api/store.js')`
+/** Read or change the workspace from outside the portal. */
+const store = (fn, arg = null) =>
+  page.evaluate(
+    async ([expr, src, a]) => {
+      const m = await import(eval(expr))
+      return new Function('m', 'a', src)(m, a)
+    },
+    [STORE, fn, arg],
+  )
+const booking = (id) => store('return m.getState().bookings.find((b) => b.id === a)', id)
+const customer = (id) => store('return m.getState().customers.find((c) => c.id === a)', id)
+const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+const signIn = async (email) => {
+  await go('/my-trips/sign-in', 'Sign in to My Trips')
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+  await page.getByText('Check your inbox').waitFor()
+  await page.getByRole('region', { name: 'Sample inbox' }).getByRole('link', { name: 'Sign in to My Trips' }).first().click()
+  await page.getByText('Your time on the water.').waitFor({ timeout: 8000 })
+}
+const signOut = async () => {
+  await go('/my-trips/profile', 'Contact details')
+  await main().getByRole('button', { name: 'Sign out' }).click()
+  await page.getByText('Sign in to My Trips').first().waitFor({ timeout: 5000 })
+}
+const draw = async () => {
+  const box = await page.getByRole('img', { name: /Signature box/ }).boundingBox()
+  await page.mouse.move(box.x + 30, box.y + 90)
+  await page.mouse.down()
+  for (const [dx, dy] of [[60, -40], [110, 20], [170, -30], [230, 25], [300, -10]]) await page.mouse.move(box.x + dx, box.y + 90 + dy, { steps: 4 })
+  await page.mouse.up()
+}
+
+await page.goto(BASE + '/my-trips', { waitUntil: 'networkidle' })
+
+let firstLink = ''
+await run('P1 magic-link sign-in', async () => {
+  await page.getByText('Sign in to My Trips').first().waitFor({ timeout: 8000 })
+  check('P1 signed out goes to sign-in', page.url().endsWith('/my-trips/sign-in'))
+  check('P1 no password anywhere', (await page.locator('input[type="password"]').count()) === 0)
+  check('P1 in the operator’s brand', (await text()).includes('KokomoYachts'))
+  await page.getByLabel('Email').fill('not-an-email')
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+  check('P1 an email is needed', (await text()).includes('Enter the email you booked with.'))
+  await page.getByLabel('Email').fill('stranger@example.com')
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+  const unknown = await text()
+  check('P1 unknown email: the same answer', unknown.includes('Check your inbox') && unknown.includes('If stranger@example.com has booked with us, a sign-in link is on its way.'), unknown)
+  check('P1 and nothing arrives', unknown.includes('Nothing arrived at this address.'))
+  await page.getByRole('button', { name: 'Use a different email' }).click()
+  await page.getByLabel('Email').fill('  Charlotte.Williams@example.com ')
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+  await page.getByText('Check your inbox').waitFor()
+  const inbox = await page.getByRole('region', { name: 'Sample inbox' }).innerText()
+  check('P1 the link arrives, once, for 15 minutes', inbox.includes('Your link to My Trips · KokomoYachts') && inbox.includes('It works once, for the next 15 minutes.'), inbox)
+  await page.screenshot({ path: SHOTS + 'portal-signin.png', fullPage: true })
+  firstLink = await page.getByRole('region', { name: 'Sample inbox' }).getByRole('link', { name: 'Sign in to My Trips' }).first().getAttribute('href')
+  check('P1 an unguessable link', /^\/my-trips\/link\/[0-9a-f]{32}$/.test(firstLink), firstLink)
+  await page.getByRole('region', { name: 'Sample inbox' }).getByRole('link', { name: 'Sign in to My Trips' }).first().click()
+  await page.getByText('Your time on the water.').waitFor({ timeout: 8000 })
+  check('P1 signed in', page.url().endsWith('/my-trips') && (await text()).includes('Hello Charlotte'))
+  const c = await customer('c-charlotte')
+  check('P1 the sign-in is on her record', c.audit.at(-1).action === 'Signed in to My Trips' && c.audit.at(-1).actor === 'Charlotte Williams')
+})
+
+await run('P2 used and expired links', async () => {
+  await signOut()
+  await go(firstLink, 'This link has been used')
+  check('P2 a used link says so', (await text()).includes('each one signs you in once'))
+  await main().getByRole('button', { name: 'Email a new link to charlotte.williams@example.com' }).click()
+  await page.getByText('Check your inbox').waitFor()
+  const fresh = await page.getByRole('region', { name: 'Sample inbox' }).getByRole('link', { name: 'Sign in to My Trips' }).first().getAttribute('href')
+  check('P2 a new link, straight to the inbox', fresh !== firstLink)
+  await store("m.commit((s) => ({ ...s, portalLinks: s.portalLinks.map((l) => (l.usedAt ? l : { ...l, expiresAt: '2000-01-01T00:00:00.000Z' })) }))")
+  await go(fresh, 'This link has expired')
+  check('P2 an expired link says how long links last', (await text()).includes('links work for 15 minutes'))
+  await page.screenshot({ path: SHOTS + 'portal-link-expired.png', fullPage: true })
+  await main().getByRole('button', { name: /Email a new link/ }).click()
+  await page.getByText('Check your inbox').waitFor()
+  await page.getByRole('region', { name: 'Sample inbox' }).getByRole('link', { name: 'Sign in to My Trips' }).first().click()
+  await page.getByText('Your time on the water.').waitFor({ timeout: 8000 })
+  check('P2 the new link works', page.url().endsWith('/my-trips'))
+})
+
+await run('P3 trips', async () => {
+  const t = await text()
+  check('P3 both upcoming trips, soonest first', /AQ-1048[\s\S]*AQ-1059/.test(t), t.slice(0, 600))
+  const trips = main().getByRole('region', { name: 'Upcoming trips' })
+  const card48 = await trips.locator('article', { hasText: 'AQ-1048' }).innerText()
+  check('P3 the balance is the next step', /Balance/.test(card48), card48)
+  const card59 = await trips.locator('article', { hasText: 'AQ-1059' }).innerText()
+  check('P3 documents to sign, counted', /\d documents? to sign/.test(card59), card59)
+  check('P3 date and time carry the zone', card59.includes('Sat, Oct 10 · 6:00 PM EDT'), card59)
+  const bg = await trips.getByRole('link', { name: 'Manage trip' }).first().evaluate((el) => getComputedStyle(el).backgroundColor)
+  check('P3 buttons in the operator’s colour', bg === 'rgb(31, 79, 191)', bg)
+  await page.screenshot({ path: SHOTS + 'portal-trips.png', fullPage: true })
+})
+
+await run('P4 booking detail', async () => {
+  await go('/my-trips/trips/AQ-1059', 'Departure point')
+  const t = await text()
+  check('P4 the trip: departs, back, from, party', t.includes('Sat, Oct 10 · 6:00 PM EDT') && t.includes('Departure point') && t.includes('4 guests'), t.slice(0, 800))
+  check('P4 the schedule with pay now', (await main().getByRole('button', { name: /^Pay \$[\d,.]+ now$/ }).count()) === 1)
+  check('P4 the price exactly as booked', t.includes('Exactly as booked — later price changes don’t apply.'))
+  check('P4 the terms agreed', t.includes('agreed at confirmation'))
+  check('P4 documents with status', t.includes('Charter agreement') && t.includes('Awaiting signature'))
+  check('P4 contact the operator', (await main().getByRole('link', { name: 'Email us' }).getAttribute('href')).startsWith('mailto:charters@kokomoyachts.example'))
+  await page.screenshot({ path: SHOTS + 'portal-trip.png', fullPage: true })
+})
+
+await run('P5 pay now', async () => {
+  const before = await booking('AQ-1059')
+  await main().getByRole('button', { name: /^Pay \$[\d,.]+ now$/ }).click()
+  await dialog().waitFor()
+  check('P5 the amount and what it’s for', /Pay \$[\d,.]+ now\?/.test(await dtext()) && (await dtext()).includes('Balance'), await dtext())
+  await dialog().getByRole('button', { name: /^Pay \$/ }).click()
+  await page.waitForTimeout(300)
+  check('P5 paid', (await toast()).includes('Payment received — thank you'))
+  const b = await booking('AQ-1059')
+  const p = b.payments.at(-1)
+  check('P5 a captured card payment, in her name', b.payments.length === before.payments.length + 1 && p.method === 'card' && p.state === 'captured' && b.audit.at(-1).actor === 'Charlotte Williams' && b.audit.at(-1).action.startsWith('Paid online in My Trips'), JSON.stringify([p, b.audit.at(-1)]))
+  check('P5 nothing left to pay', (await main().getByRole('button', { name: /^Pay \$/ }).count()) === 0 && (await text()).includes('Paid'))
+  const mail = await store("return m.getState().mailbox.find((x) => x.subject === 'Payment received · AQ-1059')")
+  check('P5 a receipt is emailed', Boolean(mail) && mail.to === 'charlotte.williams@example.com')
+  const evt = await store("return m.getState().events.some((e) => e.type === 'PAYMENT_CAPTURED' && e.subject === 'AQ-1059')")
+  check('P5 the integration event fires', evt)
+})
+
+await run('P6 sign the agreement and a waiver', async () => {
+  await go('/my-trips/trips/AQ-1059/sign/agreement', 'Sign with my typed name')
+  check('P6 on the letterhead', (await text()).includes('Kokomo Yachts LLC'))
+  await main().getByRole('button', { name: 'Sign', exact: true }).click()
+  check('P6 must have read it', (await text()).includes('Tick that you’ve read it before you sign.'))
+  await main().getByLabel(/I’ve read the/).check()
+  await main().getByRole('button', { name: 'Sign', exact: true }).click()
+  check('P6 must sign in the box', (await text()).includes('Sign in the box'))
+  await draw()
+  await main().getByRole('button', { name: 'Sign', exact: true }).click()
+  await page.getByText('Signed on').first().waitFor({ timeout: 5000 })
+  check('P6 signed', (await toast()).includes('Signed — a copy is in your email'))
+  const t = await text()
+  check('P6 signed by whom and when, immutable', t.includes('by Charlotte Williams') && t.includes('can’t be changed') && (await main().getByRole('button', { name: 'Sign', exact: true }).count()) === 0, t.slice(0, 400))
+  const b = await booking('AQ-1059')
+  const d = b.documents.find((x) => x.name === 'Charter agreement')
+  check('P6 stored with the drawn signature', d.status === 'signed' && d.signedVia === 'portal' && d.signature.startsWith('data:image/png') && d.context?.signer === 'Charlotte Williams')
+  const [download] = await Promise.all([page.waitForEvent('download'), main().getByRole('button', { name: 'Download a copy' }).click()])
+  const path = await download.path()
+  const file = (await import('node:fs')).readFileSync(path, 'utf8')
+  check('P6 a copy to keep', download.suggestedFilename() === 'AQ-1059-charter-agreement.html' && file.includes('Signed by Charlotte Williams') && file.includes('data:image/png'), download.suggestedFilename())
+  await page.screenshot({ path: SHOTS + 'portal-signed.png', fullPage: true })
+
+  const guest = b.guests.find((g) => g.waiver !== 'signed' && !g.name) ?? b.guests.find((g) => g.waiver !== 'signed')
+  await go(`/my-trips/trips/AQ-1059/sign/${guest.id}`, 'Each guest signs their own waiver')
+  check('P6 each guest signs their own', (await text()).includes('Each guest signs their own waiver.'))
+  await main().getByLabel('Your full name').fill('Ruby Lane')
+  await main().getByRole('button', { name: 'Sign with my typed name' }).click()
+  await main().getByLabel(/I’ve read the/).check()
+  await main().getByRole('button', { name: 'Sign', exact: true }).click()
+  await page.getByText('Signed on').first().waitFor({ timeout: 5000 })
+  const g = (await booking('AQ-1059')).guests.find((x) => x.id === guest.id)
+  check('P6 a typed-name signature works too', g.waiver === 'signed' && g.signedVia === 'portal' && g.signature.startsWith('data:image/png') && (guest.name ? true : g.name === 'Ruby Lane'), JSON.stringify({ ...g, signature: g.signature?.slice(0, 30) }))
+})
+
+await run('P7 ask to move the trip, and the office replies', async () => {
+  await go('/my-trips/trips/AQ-1059', 'Departure point')
+  await main().getByRole('button', { name: 'Ask to move this trip' }).click()
+  await dialog().waitFor()
+  check('P7 the terms for moving', /move/i.test(await dtext()))
+  await dialog().getByRole('button', { name: 'Send request' }).click()
+  check('P7 needs a date', (await dtext()).includes('Choose at least one date that would suit you.'))
+  await dialog().getByLabel('First choice').fill('2026-09-11')
+  await dialog().getByRole('button', { name: 'Send request' }).click()
+  check('P7 not today or before', (await dtext()).includes('Choose dates from tomorrow on.'))
+  await dialog().getByLabel('First choice').fill('2026-10-17')
+  await dialog().getByLabel('Second choice').fill('2026-10-24')
+  await dialog().getByLabel('Anything else?').fill('Evening still, please')
+  await dialog().getByRole('button', { name: 'Send request' }).click()
+  await page.waitForTimeout(300)
+  check('P7 sent', (await toast()).includes('Request sent — we’ll reply by email'))
+  check('P7 the trip says it’s waiting, unchanged', (await text()).includes('You asked to move this trip') && (await text()).includes('Sat, Oct 17'))
+  let b = await booking('AQ-1059')
+  check('P7 a request on the booking, in her name', b.requests.length === 1 && b.requests[0].state === 'open' && b.status === 'confirmed' && b.audit.at(-1).actor === 'Charlotte Williams')
+
+  // The office sees it.
+  await go('/', 'Today')
+  await page.waitForTimeout(400)
+  check('P7 a dashboard task', (await text()).includes('Reply to reschedule request'))
+  await go('/bookings/AQ-1059', 'asked to reschedule')
+  const alert = await text()
+  check('P7 the booking says what she’d like', alert.includes('Charlotte Williams asked to reschedule') && alert.includes('Sat, Oct 17, Sat, Oct 24') && alert.includes('Evening still, please'), alert.slice(0, 900))
+  await main().getByRole('button', { name: 'Reply' }).click()
+  await dialog().waitFor()
+  await dialog().getByLabel('Your reply').fill('Oct 17 is free at 6 PM — call us and we’ll move you over.')
+  await dialog().getByRole('button', { name: 'Send reply' }).click()
+  await page.waitForTimeout(300)
+  check('P7 replied', (await toast()).includes('Reply emailed to Charlotte Williams'))
+  b = await booking('AQ-1059')
+  check('P7 answered, in the office’s name', b.requests[0].state === 'answered' && b.requests[0].answeredBy === 'Hasnat Siddiqui')
+  await go('/my-trips/trips/AQ-1059', 'Departure point')
+  check('P7 she sees the reply', (await text()).includes('Our reply about moving your trip') && (await text()).includes('Oct 17 is free at 6 PM'))
+})
+
+await run('P8 cancel with the refund preview', async () => {
+  const expected = await store(`
+    const s = m.getState()
+    return import(eval(${JSON.stringify(STORE)}).replace('/store.js', '/bookings.js')).then((api) => {
+      const p = api.previewCancellation(s.bookings.find((b) => b.id === 'AQ-1059'), 'customer', { today: s.workspace.today, now: m.clockNow() })
+      return { amount: p.amount.amount_cents, percent: p.percent, days: p.days }
+    })`)
+  await main().getByRole('button', { name: 'Cancel this trip' }).click()
+  await dialog().waitFor()
+  const d = await dtext()
+  const dollars = (c) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+  check('P8 the money, before anything happens', expected.amount > 0 ? d.includes(`You’d get ${dollars(expected.amount)} back`) : d.includes('No refund at this point'), `${JSON.stringify(expected)} ${d}`)
+  check('P8 the tier, in words', d.includes(`You’re ${expected.days} days before departure, so this applies:`), d)
+  check('P8 the terms she agreed to', d.includes('the terms you agreed to when you booked'))
+  await page.screenshot({ path: SHOTS + 'portal-cancel.png' })
+  await dialog().getByRole('button', { name: 'Keep my trip' }).click()
+  check('P8 keeping it changes nothing', (await booking('AQ-1059')).status === 'confirmed')
+  await main().getByRole('button', { name: 'Cancel this trip' }).click()
+  await dialog().getByLabel('Why are you cancelling?').fill('Change of plans')
+  await dialog().getByRole('button', { name: /^Cancel and/ }).click()
+  await page.waitForTimeout(300)
+  check('P8 cancelled', (await toast()).includes('Your trip is cancelled'))
+  const b = await booking('AQ-1059')
+  const last = b.refunds.at(-1)
+  check('P8 the refund the preview showed', b.status === 'cancelled_by_customer' && (expected.amount ? last.amount.amount_cents === expected.amount : true), JSON.stringify(last))
+  check('P8 in her name, with her reason', b.audit.some((x) => x.actor === 'Charlotte Williams' && x.action.startsWith('Cancelled by customer') && x.reason === 'Change of plans'), JSON.stringify(b.audit.slice(-4)))
+  check('P8 the trip says what happens to the money', /on its way back to the card|No refund was due/.test(await text()))
+  await go('/my-trips', 'Past trips')
+  check('P8 it moves to past trips', (await main().getByRole('region', { name: 'Past trips' }).innerText()).includes('AQ-1059'))
+})
+
+await run('P9 profile, consents and data', async () => {
+  await go('/my-trips/profile', 'Contact details')
+  check('P9 the email is how she signs in', (await text()).includes('charlotte.williams@example.com — it’s how you sign in.'))
+  await main().getByLabel('Phone').fill('12')
+  await main().getByRole('button', { name: 'Save' }).click()
+  check('P9 a phone that works', (await text()).includes('That phone number looks too short.'))
+  await main().getByLabel('Phone').fill('+1 941 555 0999')
+  await main().getByLabel('Emails in').selectOption('es')
+  await main().getByRole('button', { name: 'Save' }).click()
+  await page.waitForTimeout(300)
+  check('P9 saved', (await toast()).includes('Your details are saved'))
+  let c = await customer('c-charlotte')
+  check('P9 her record, in her name', c.phone === '+1 941 555 0999' && c.language === 'es' && c.audit.at(-1).actor === 'Charlotte Williams', JSON.stringify(c.audit.at(-1)))
+  const ahead = await booking('AQ-1048')
+  check('P9 the trip ahead follows', ahead.contact?.phone === '+1 941 555 0999')
+  const sms = main().getByRole('region', { name: 'What we may send' }).getByLabel('Marketing texts')
+  await sms.check()
+  await page.waitForTimeout(250)
+  c = await customer('c-charlotte')
+  const k = c.consents.at(-1)
+  check('P9 a consent is hers, from My Trips', k.kind === 'marketing_sms' && k.granted && k.source === 'portal' && k.by === 'Charlotte Williams', JSON.stringify(k))
+  await main().getByRole('button', { name: 'Get a copy of my data' }).click()
+  await page.waitForTimeout(250)
+  check('P9 a data request, due in 30 days', (await text()).includes('Data export requested Sep 11, 2026') && (await text()).includes('We’ll reply by Oct 11, 2026'), (await text()).slice(-600))
+  check('P9 asked once', await main().getByRole('button', { name: 'Get a copy of my data' }).isDisabled())
+  check('P9 the consent says where it came from', (await text()).includes('in My Trips.'))
+  await main().getByRole('button', { name: 'Erase my data' }).click()
+  await dialog().waitFor()
+  check('P9 erasure explains what it means first', (await dtext()).includes('you can’t sign in to My Trips afterwards'))
+  await dialog().getByRole('button', { name: 'Keep my data' }).click()
+  c = await customer('c-charlotte')
+  check('P9 nothing requested by keeping', !c.privacyRequests.some((r) => r.kind === 'erasure' && r.status === 'open'))
+  const pr = c.privacyRequests.find((r) => r.kind === 'export' && r.status === 'open')
+  check('P9 logged for the office, via My Trips', pr?.via === 'portal' && pr?.loggedBy === 'Charlotte Williams')
+  await page.screenshot({ path: SHOTS + 'portal-profile.png', fullPage: true })
+})
+
+await run('P10 a saved quote, booked online', async () => {
+  await signOut()
+  await signIn('sophia.martinez@example.com')
+  check('P10 the quote is waiting', (await text()).includes('1 saved quote'))
+  await go('/my-trips/quotes', 'Saved quotes')
+  const q = await text()
+  check('P10 with its countdown; the old version isn’t shown', q.includes('AQ-1052') && q.includes('Expires in 7 days') && !q.includes('AQ-1047'), q)
+  await main().getByRole('link', { name: 'Review and book' }).click()
+  await page.getByText('If plans change').waitFor()
+  const t = await text()
+  check('P10 the price and the terms', t.includes('Birthday décor package') && /Book and pay \$[\d,.]+/.test(t))
+  await page.screenshot({ path: SHOTS + 'portal-quote.png', fullPage: true })
+  await main().getByRole('button', { name: /Book and pay/ }).click()
+  await dialog().waitFor()
+  check('P10 what’s charged now and later', /\$[\d,.]+ is charged now/.test(await dtext()))
+  await dialog().getByRole('button', { name: /and book$/ }).click()
+  await page.getByText('Departure point').first().waitFor({ timeout: 8000 })
+  check('P10 booked', (await toast()).includes('Booked — your trip is confirmed') && page.url().endsWith('/my-trips/trips/AQ-1052'))
+  const b = await booking('AQ-1052')
+  check('P10 confirmed, deposit captured, in her name', b.status === 'confirmed' && b.quote.state === 'accepted' && b.payments.some((p) => p.method === 'card' && p.state === 'captured') && b.audit.some((x) => x.actor === 'Sophia Martinez' && x.action === 'Quote accepted · converted to booking'))
+  check('P10 the office assigns the captain', b.crewOverride?.reason?.includes('the office assigns the captain'))
+})
+
+await run('P11 one customer’s trips stay theirs', async () => {
+  await go('/my-trips/trips/AQ-1048')
+  await page.waitForTimeout(400)
+  check('P11 another customer’s trip', (await text()).includes('This trip isn’t on your account'))
+  await go('/my-trips/trips/AQ-1048/sign/agreement')
+  await page.waitForTimeout(300)
+  check('P11 another customer’s document', (await text()).includes('There’s no document here'))
+  const r = await store(`
+    return import(eval(${JSON.stringify(STORE)}).replace('/store.js', '/portal.js')).then((api) => api.payOnline('AQ-1048'))`)
+  check('P11 the API refuses too', r.ok === false && r.error === 'This trip isn’t on your account.', JSON.stringify(r))
+})
+
+await run('P12 phone', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const [url, wait, shot] of [['/my-trips', 'Your time on the water.', 'portal-phone-trips'], ['/my-trips/trips/AQ-1052', 'Departure point', 'portal-phone-trip'], ['/my-trips/quotes', 'Saved quotes', null], ['/my-trips/documents', 'Documents', null], ['/my-trips/profile', 'Contact details', null]]) {
+    await go(url, wait)
+    const o = await overflow()
+    check(`P12 ${url} fits a phone`, o <= 0, o)
+    if (shot) await page.screenshot({ path: SHOTS + `${shot}.png`, fullPage: true })
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+})
+
+console.log(`\n${pass} passed, ${fail} failed`)
+if (errors.length) console.log('page errors:', errors.slice(0, 5).join('\n'))
+await browser.close()

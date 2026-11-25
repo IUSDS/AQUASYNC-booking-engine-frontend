@@ -1,0 +1,513 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Fonts — self-hosted variable subsets (latin only).
+   Google's CSS endpoint costs an extra origin, a DNS lookup and a
+   render-blocking stylesheet. Two local woff2 files cost 62 KB and one origin.
+   Both are variable, so the 450/550/650 weights the design uses are real
+   instances rather than synthetic bolding.
+--------------------------------------------------------------------------- */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/dm-sans-latin-var.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/manrope-latin-var.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------------------------------------------------------------------------
+   Platform theme tokens (PRD §20, tier 1).
+   Customer-facing surfaces will layer tenant-supplied tokens over these; the
+   names here are deliberately semantic so that layer has something to override.
+--------------------------------------------------------------------------- */
+@theme {
+  /* Text */
+  --color-ink: #182538;
+  --color-ink-soft: #29384d;
+  --color-muted: #657388;
+  --color-muted-soft: #7c8a9e;
+  --color-faint: #8995a7;
+
+  /* Structure */
+  --color-page: #b8c3d3;
+  --color-shell: #edf0f3;
+  --color-line: #e1e7ef;
+  --color-line-soft: #dce4ee;
+  --color-hairline: #cbd6e5;
+
+  /* Brand */
+  --color-accent: #346bea;
+  --color-accent-strong: #2454c5;
+  --color-accent-wash: #e1eafb;
+  --color-wordmark: #3267d0;
+
+  /* Inverted surfaces — nav pill, task panel, capacity strip, chart bars */
+  --color-deep: #202e45;
+  --color-deep-hover: #243b60;
+  --color-deep-panel: #24334a;
+  --color-deep-strip: #27364c;
+  --color-deep-bar: #25364d;
+  --color-deep-slot: #263650;
+
+  /* Data */
+  --color-data-blue: #6093f4;
+  --color-data-bar: #6293f4;
+  --color-ring: #6595ef;
+  --color-ring-track: #e5ebf4;
+
+  /* Status tones (PRD §7.3) — one system, used identically everywhere */
+  --color-status-default-bg: #e9f0ff;
+  --color-status-default-fg: #285caf;
+  --color-status-warning-bg: #fff2d9;
+  --color-status-warning-fg: #8b621b;
+  --color-status-critical-bg: #fde9e8;
+  --color-status-critical-fg: #ab443e;
+  --color-status-active-bg: #eaf1fb;
+  --color-status-active-fg: #527faf;
+  --color-status-neutral-bg: #edf0f5;
+  --color-status-neutral-fg: #657589;
+
+  /* Inner pages — selected tab, informational notice, form field edges */
+  --color-tab-selected: #dbe7fc;
+  --color-tab-selected-fg: #254d93;
+  --color-tab-idle: #65748b;
+  --color-notice: #edf3ff;
+  --color-notice-fg: #506784;
+  --color-field-line: #d8e0eb;
+  --color-row-hover: #f4f7fc;
+  --color-head: #6b7890;
+
+  /* Type */
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, Arial, sans-serif;
+  --font-display: 'Manrope', ui-sans-serif, system-ui, Arial, sans-serif;
+
+  /* Radii — the design runs on a few large, repeated corner sizes */
+  --radius-shell: 38px;
+  --radius-card: 28px;
+  --radius-panel: 26px;
+  --radius-pill: 40px;
+  --radius-nav: 30px;
+  --radius-btn: 24px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* The icon set is a path map rendered inline — no icon font, no sprite
+     request, and it inherits currentColor. See ui/Icon.jsx. */
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  button {
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 3px solid #4b85ed;
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  /* The translucent white capsule used by the nav, the header tools and the
+     cards. Repeated often enough to be worth a name. */
+  .glass {
+    background: rgb(255 255 255 / 0.68);
+  }
+}
+
+/* The app shell's tinted light — two soft radial washes over a near-white base.
+   Kept as one declaration because Tailwind cannot express layered gradients
+   without an arbitrary value longer than the CSS itself. */
+.app-shell-surface {
+  background:
+    radial-gradient(ellipse at 97% 14%, #d0e3ff 0%, transparent 45%),
+    radial-gradient(ellipse at 8% 95%, #d9e6fa 0%, transparent 42%),
+    var(--color-shell);
+}
+
+/* The dashed hatch that marks unused-but-available fleet capacity. */
+.capacity-hatch {
+  background: repeating-linear-gradient(
+    -50deg,
+    rgb(255 255 255 / 0.69) 0px,
+    rgb(255 255 255 / 0.69) 2px,
+    transparent 2px,
+    transparent 7px
+  );
+}
+
+/* Buffer time on a timeline — the hull is out of use but carries no guests.
+   Drawn as a hatch so a gap that looks free reads as taken (PRD Screen 11). */
+.buffer-hatch {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(52 107 234 / 0.2) 0px,
+    rgb(52 107 234 / 0.2) 4px,
+    rgb(52 107 234 / 0.06) 4px,
+    rgb(52 107 234 / 0.06) 8px
+  );
+}
+
+/* Turnaround after breakdown — the same hatch, fainter, so the four stages
+   (setup → guests → breakdown → turnaround) stay tellable apart. */
+.turnaround-hatch {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(52 107 234 / 0.12) 0px,
+    rgb(52 107 234 / 0.12) 2px,
+    transparent 2px,
+    transparent 7px
+  );
+}
+
+/* A hull that can't sail that day — maintenance, a blackout, out of service.
+   Warm and wide-striped, so it reads across a whole lane. */
+.blocked-hatch {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(139 98 27 / 0.1) 0px,
+    rgb(139 98 27 / 0.1) 6px,
+    rgb(139 98 27 / 0.03) 6px,
+    rgb(139 98 27 / 0.03) 14px
+  );
+}
+
+/* Seats held by a checkout in progress, inside a capacity bar. */
+.held-stripes {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(52 107 234 / 0.55) 0px,
+    rgb(52 107 234 / 0.55) 3px,
+    rgb(52 107 234 / 0.22) 3px,
+    rgb(52 107 234 / 0.22) 6px
+  );
+}
+
+/* Cards rise in on first paint. The photo card is excluded on purpose: it is
+   the LCP candidate, and fading it in from opacity 0 would delay LCP by the
+   full animation duration for no design gain. */
+@media (prefers-reduced-motion: no-preference) {
+  .card-enter {
+    animation: card-enter 0.4s ease-out both;
+  }
+  .card-enter-1 {
+    animation-delay: 0.04s;
+  }
+  .card-enter-2 {
+    animation-delay: 0.08s;
+  }
+  .card-enter-3 {
+    animation-delay: 0.12s;
+  }
+
+  @keyframes card-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Dropdowns — every <select> in the app, closed and open (PRD §16).
+   The element stays a native <select>, so the keyboard, screen readers,
+   autofill and the e2e suites' selectOption all keep working; only the
+   drawing changes. Where the browser supports customizable selects
+   (appearance: base-select — Chromium 135+) the open list is ours as well: a
+   white sheet under the field, roomy rows, a tick beside the chosen one.
+   Elsewhere the closed field still matches and the list is the platform's.
+   The field shell itself (edge, radius, focus ring) is ui/Field's CONTROL,
+   shared with the text inputs. Unlayered on purpose: that shell's px-3.5
+   utility would otherwise win the right padding the chevron needs.
+   Multi-line list boxes ([multiple], [size]) keep the platform frame.
+--------------------------------------------------------------------------- */
+:root {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23657388' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  --select-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: var(--select-chevron);
+  background-position: right 12px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+}
+
+@supports (appearance: base-select) {
+  select:not([multiple], [size]),
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  /* The chevron moves into the field as its picker icon, so it can turn. A
+     label too long for a narrow field wraps rather than pushing it out — the
+     browser's own label box can't be told to shrink and ellipsise. */
+  select:not([multiple], [size]) {
+    align-items: center;
+    gap: 8px;
+    padding-inline-end: 12px;
+    background-image: none;
+  }
+
+  select::picker-icon {
+    flex-shrink: 0;
+    content: '';
+    width: 16px;
+    height: 16px;
+    background-color: var(--color-muted);
+    mask: var(--select-chevron) center / 16px no-repeat;
+  }
+
+  /* Focus moves into the list while it is open — keep the field lit so the
+     list reads as belonging to it. */
+  select:open {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 15%, transparent);
+  }
+
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  select:disabled::picker-icon {
+    background-color: var(--color-faint);
+  }
+
+  /* Below the field whenever it fits; above only when it doesn't. */
+  ::picker(select) {
+    position-try-order: normal;
+    box-sizing: border-box;
+    max-block-size: min(20rem, 60dvh);
+    max-inline-size: calc(100vw - 32px);
+    margin-block: 6px;
+    padding: 6px;
+    overflow-y: auto;
+    border: 1px solid var(--color-line);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--color-ink);
+    box-shadow: 0 18px 44px #1726381f;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-hairline) transparent;
+  }
+
+  option {
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    color: var(--color-ink-soft);
+    font-weight: 400;
+    cursor: pointer;
+  }
+
+  option:hover {
+    background: var(--color-row-hover);
+  }
+
+  option:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+    background: var(--color-row-hover);
+  }
+
+  option:checked {
+    background: var(--color-accent-wash);
+    color: var(--color-tab-selected-fg);
+    font-weight: 550;
+  }
+
+  option:checked:hover {
+    background: var(--color-tab-selected);
+  }
+
+  /* The tick sits at the row's far end, out of the way of the label. */
+  option::checkmark {
+    order: 1;
+    width: 16px;
+    height: 16px;
+    margin-inline-start: auto;
+    content: '';
+    background-color: currentColor;
+    mask: var(--select-tick) center / 16px no-repeat;
+  }
+
+  option:disabled {
+    background: none;
+    color: var(--color-faint);
+    cursor: not-allowed;
+  }
+
+  /* Group headings read like the table heads. The label is drawn by the
+     browser with its own small inset; the 5px nudge lines it up with the
+     option text, and the options step back out. */
+  optgroup {
+    margin-top: 4px;
+    padding-inline-start: 5px;
+    color: var(--color-head);
+    font-weight: 600;
+    font-variant-caps: all-small-caps;
+    letter-spacing: 0.06em;
+  }
+
+  optgroup option {
+    margin-inline-start: -5px;
+    font-variant-caps: normal;
+    letter-spacing: normal;
+  }
+
+  optgroup + optgroup {
+    padding-top: 4px;
+    border-top: 1px solid var(--color-line);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon {
+      transition: rotate 0.2s ease;
+    }
+
+    option {
+      transition: background-color 0.12s ease;
+    }
+
+    ::picker(select) {
+      transition:
+        opacity 0.14s ease,
+        translate 0.14s ease,
+        overlay 0.14s allow-discrete,
+        display 0.14s allow-discrete;
+    }
+
+    /* The state sits on the select, not after ::picker(select): the build's
+       minifier drops a pseudo-class written after that pseudo-element. */
+    select:not(:open)::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+
+    @starting-style {
+      select:open::picker(select) {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Dock sunlight mode (PRD §5.5) — the day sheet and check-in read on a tablet
+   in direct sun. The same tokens, pushed to near-black text, darker status
+   colours and solid white surfaces with a real edge, so nothing depends on a
+   pale tint surviving the glare. Set on <html> by the dock pages only.
+--------------------------------------------------------------------------- */
+.dock-sunlight {
+  --color-ink: #000;
+  --color-ink-soft: #05090f;
+  --color-muted: #1c2531;
+  --color-muted-soft: #1c2531;
+  --color-faint: #2b3644;
+  --color-line: #4f5d70;
+  --color-line-soft: #4f5d70;
+  --color-hairline: #4f5d70;
+  --color-page: #fff;
+  --color-shell: #fff;
+  --color-accent: #0a3aa8;
+  --color-accent-strong: #062a7d;
+  --color-accent-wash: #d6e2fb;
+  --color-status-default-bg: #cfe0ff;
+  --color-status-default-fg: #06307a;
+  --color-status-warning-bg: #ffd970;
+  --color-status-warning-fg: #3d2600;
+  --color-status-critical-bg: #ffc9c4;
+  --color-status-critical-fg: #6f0d07;
+  --color-status-active-bg: #d3e4fa;
+  --color-status-active-fg: #0b336b;
+  --color-status-neutral-bg: #e2e6ec;
+  --color-status-neutral-fg: #1c2531;
+  --color-notice: #dfe9fb;
+  --color-notice-fg: #0f1f36;
+  --color-head: #1c2531;
+}
+
+.dock-sunlight .app-shell-surface {
+  background: #fff;
+}
+
+/* The header capsules are translucent white — invisible on white. */
+.dock-sunlight .glass {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px #4f5d70;
+}
+
+.dock-sunlight .dock-surface {
+  border: 2px solid #1c2531;
+  background: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Print. The shell steps aside — no header, footer or tinted panel — so the
+   day sheet and the manifest print as clean documents on white.
+--------------------------------------------------------------------------- */
+@page {
+  margin: 14mm 12mm;
+}
+
+@media print {
+  body,
+  .app-shell-surface {
+    background: #fff !important;
+  }
+}
+
+/* The crew app's tab bar sits along the bottom: a toast rises above it. */
+body:has(.crew-shell) .toast-host {
+  bottom: calc(84px + 0.75rem);
+}

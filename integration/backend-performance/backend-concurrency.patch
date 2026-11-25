@@ -1,0 +1,2352 @@
+diff --git a/routes/admin_addons.py b/routes/admin_addons.py
+index fec7098..df17f80 100644
+--- a/routes/admin_addons.py
++++ b/routes/admin_addons.py
+@@ -60,7 +60,7 @@ def _translate(exc):
+ 
+ 
+ @admin_addon_route.get("/add-ons", status_code=200)
+-async def list_add_ons(
++def list_add_ons(
+     status: str = Query(None),
+     category: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -76,7 +76,7 @@ async def list_add_ons(
+ 
+ 
+ @admin_addon_route.get("/add-ons/{add_on_id}", status_code=200)
+-async def get_add_on(add_on_id: str, company_id: str = Depends(get_company_id)):
++def get_add_on(add_on_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return addon_util.get_add_on(company_id, add_on_id)
+     except NotFound as exc:
+@@ -84,7 +84,7 @@ async def get_add_on(add_on_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_addon_route.post("/add-ons", status_code=201)
+-async def create_add_on(
++def create_add_on(
+     payload: AddOnCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -111,7 +111,7 @@ async def create_add_on(
+ 
+ 
+ @admin_addon_route.patch("/add-ons/{add_on_id}", status_code=200)
+-async def update_add_on(
++def update_add_on(
+     add_on_id: str,
+     payload: AddOnUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -143,7 +143,7 @@ async def update_add_on(
+ 
+ 
+ @admin_addon_route.delete("/add-ons/{add_on_id}", status_code=200)
+-async def delete_add_on(
++def delete_add_on(
+     add_on_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -174,7 +174,7 @@ async def delete_add_on(
+ 
+ 
+ @admin_addon_route.get("/tour-types/{tour_type_id}/add-ons", status_code=200)
+-async def list_tour_type_add_ons(
++def list_tour_type_add_ons(
+     tour_type_id: str,
+     status: str = Query(None, description="Attachment status: active or archived."),
+     sellable_only: bool = Query(
+@@ -204,7 +204,7 @@ async def list_tour_type_add_ons(
+ 
+ 
+ @admin_addon_route.post("/tour-types/{tour_type_id}/add-ons", status_code=201)
+-async def attach_add_on(
++def attach_add_on(
+     tour_type_id: str,
+     payload: TourTypeAddOnCreate,
+     company_id: str = Depends(get_company_id),
+@@ -242,7 +242,7 @@ async def attach_add_on(
+ 
+ @admin_addon_route.patch("/tour-types/{tour_type_id}/add-ons/{add_on_id}",
+                          status_code=200)
+-async def update_tour_type_add_on(
++def update_tour_type_add_on(
+     tour_type_id: str,
+     add_on_id: str,
+     payload: TourTypeAddOnUpdate,
+@@ -273,7 +273,7 @@ async def update_tour_type_add_on(
+ 
+ @admin_addon_route.delete("/tour-types/{tour_type_id}/add-ons/{add_on_id}",
+                           status_code=200)
+-async def detach_add_on(
++def detach_add_on(
+     tour_type_id: str,
+     add_on_id: str,
+     company_id: str = Depends(get_company_id),
+diff --git a/routes/admin_availability.py b/routes/admin_availability.py
+index c068c9d..a962cda 100644
+--- a/routes/admin_availability.py
++++ b/routes/admin_availability.py
+@@ -43,7 +43,7 @@ admin_availability_route = APIRouter(prefix="/admin", tags=["admin-availability"
+ 
+ 
+ @admin_availability_route.post("/availabilities", status_code=201)
+-async def create_availability(
++def create_availability(
+     payload: AvailabilityCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -61,7 +61,7 @@ async def create_availability(
+ 
+ 
+ @admin_availability_route.patch("/availabilities/{availability_id}", status_code=200)
+-async def update_availability(
++def update_availability(
+     availability_id: str,
+     payload: AvailabilityUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -80,7 +80,7 @@ async def update_availability(
+ 
+ 
+ @admin_availability_route.get("/availabilities/{availability_id}/explain", status_code=200)
+-async def explain_availability(
++def explain_availability(
+     availability_id: str,
+     party_size: int = Query(1, ge=1, le=500),
+     company_id: str = Depends(get_company_id),
+@@ -103,7 +103,7 @@ async def explain_availability(
+ 
+ 
+ @admin_availability_route.post("/schedule-templates", status_code=201)
+-async def create_template(
++def create_template(
+     payload: ScheduleTemplateCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -119,7 +119,7 @@ async def create_template(
+ 
+ 
+ @admin_availability_route.get("/schedule-templates", status_code=200)
+-async def list_templates(
++def list_templates(
+     offering_id: str = Query(None),
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -128,7 +128,7 @@ async def list_templates(
+ 
+ 
+ @admin_availability_route.post("/schedule-templates/{template_id}/preview", status_code=200)
+-async def preview_template(
++def preview_template(
+     template_id: str,
+     window_start: date = Query(None, alias="from"),
+     window_end: date = Query(None, alias="to"),
+@@ -146,7 +146,7 @@ async def preview_template(
+ 
+ 
+ @admin_availability_route.post("/schedule-templates/{template_id}/generate", status_code=200)
+-async def generate_template(
++def generate_template(
+     template_id: str,
+     window_start: date = Query(None, alias="from"),
+     window_end: date = Query(None, alias="to"),
+@@ -159,7 +159,7 @@ async def generate_template(
+ 
+ 
+ @admin_availability_route.patch("/schedule-templates/{template_id}", status_code=200)
+-async def update_template_status(
++def update_template_status(
+     template_id: str,
+     payload: TemplateStatusUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -174,7 +174,7 @@ async def update_template_status(
+ 
+ 
+ @admin_availability_route.delete("/schedule-templates/{template_id}", status_code=200)
+-async def delete_schedule_template(
++def delete_schedule_template(
+     template_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -194,7 +194,7 @@ async def delete_schedule_template(
+ 
+ 
+ @admin_availability_route.get("/schedule-templates/{template_id}/runs", status_code=200)
+-async def list_runs(
++def list_runs(
+     template_id: str,
+     limit: int = Query(20, ge=1, le=100),
+     company_id: str = Depends(get_company_id),
+@@ -225,7 +225,7 @@ def _run_generation(company_id, template_id, dry_run, window_start, window_end,
+ 
+ 
+ @admin_availability_route.post("/blackouts", status_code=201)
+-async def create_blackout(
++def create_blackout(
+     payload: BlackoutCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -241,7 +241,7 @@ async def create_blackout(
+ 
+ 
+ @admin_availability_route.get("/blackouts", status_code=200)
+-async def list_blackouts(
++def list_blackouts(
+     yacht_id: str = Query(None),
+     date_from: datetime = Query(None, alias="from"),
+     date_to: datetime = Query(None, alias="to"),
+@@ -252,7 +252,7 @@ async def list_blackouts(
+ 
+ 
+ @admin_availability_route.delete("/blackouts/{blackout_id}", status_code=200)
+-async def delete_blackout(blackout_id: str, company_id: str = Depends(get_company_id)):
++def delete_blackout(blackout_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         blackout_util.delete_blackout(company_id, blackout_id)
+     except blackout_util.NotFound as exc:
+@@ -261,7 +261,7 @@ async def delete_blackout(blackout_id: str, company_id: str = Depends(get_compan
+ 
+ 
+ @admin_availability_route.post("/maintenance-windows", status_code=201)
+-async def create_maintenance_window(
++def create_maintenance_window(
+     payload: MaintenanceWindowCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -281,7 +281,7 @@ async def create_maintenance_window(
+ 
+ 
+ @admin_availability_route.get("/maintenance-windows", status_code=200)
+-async def list_maintenance_windows(
++def list_maintenance_windows(
+     yacht_id: str = Query(None),
+     date_from: datetime = Query(None, alias="from"),
+     date_to: datetime = Query(None, alias="to"),
+@@ -292,7 +292,7 @@ async def list_maintenance_windows(
+ 
+ 
+ @admin_availability_route.patch("/maintenance-windows/{window_id}", status_code=200)
+-async def update_maintenance_window(
++def update_maintenance_window(
+     window_id: str,
+     payload: MaintenanceWindowUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -310,7 +310,7 @@ async def update_maintenance_window(
+ 
+ 
+ @admin_availability_route.delete("/maintenance-windows/{window_id}", status_code=200)
+-async def delete_maintenance_window(
++def delete_maintenance_window(
+     window_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+diff --git a/routes/admin_catalog.py b/routes/admin_catalog.py
+index f0bf320..dd96028 100644
+--- a/routes/admin_catalog.py
++++ b/routes/admin_catalog.py
+@@ -76,12 +76,12 @@ def _translate(exc):
+ 
+ 
+ @admin_catalog_route.get("/regions", status_code=200)
+-async def list_regions(company_id: str = Depends(get_company_id)):
++def list_regions(company_id: str = Depends(get_company_id)):
+     return {"regions": catalog_util.list_regions(company_id)}
+ 
+ 
+ @admin_catalog_route.post("/regions", status_code=201)
+-async def create_region(
++def create_region(
+     payload: RegionCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -94,7 +94,7 @@ async def create_region(
+ 
+ 
+ @admin_catalog_route.patch("/regions/{region_id}", status_code=200)
+-async def update_region(
++def update_region(
+     region_id: str,
+     payload: RegionUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -106,7 +106,7 @@ async def update_region(
+ 
+ 
+ @admin_catalog_route.delete("/regions/{region_id}", status_code=200)
+-async def delete_region(
++def delete_region(
+     region_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -129,7 +129,7 @@ async def delete_region(
+ 
+ 
+ @admin_catalog_route.get("/fleets", status_code=200)
+-async def list_fleets(
++def list_fleets(
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -137,7 +137,7 @@ async def list_fleets(
+ 
+ 
+ @admin_catalog_route.post("/fleets", status_code=201)
+-async def create_fleet(
++def create_fleet(
+     payload: FleetCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -148,7 +148,7 @@ async def create_fleet(
+ 
+ 
+ @admin_catalog_route.patch("/fleets/{fleet_id}", status_code=200)
+-async def update_fleet(
++def update_fleet(
+     fleet_id: str,
+     payload: FleetUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -161,7 +161,7 @@ async def update_fleet(
+ 
+ 
+ @admin_catalog_route.delete("/fleets/{fleet_id}", status_code=200)
+-async def delete_fleet(
++def delete_fleet(
+     fleet_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -180,7 +180,7 @@ async def delete_fleet(
+ 
+ 
+ @admin_catalog_route.get("/yacht-categories", status_code=200)
+-async def list_yacht_categories(
++def list_yacht_categories(
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -190,7 +190,7 @@ async def list_yacht_categories(
+ 
+ 
+ @admin_catalog_route.post("/yacht-categories", status_code=201)
+-async def create_yacht_category(
++def create_yacht_category(
+     payload: YachtCategoryCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -203,7 +203,7 @@ async def create_yacht_category(
+ 
+ 
+ @admin_catalog_route.patch("/yacht-categories/{category_id}", status_code=200)
+-async def update_yacht_category(
++def update_yacht_category(
+     category_id: str,
+     payload: YachtCategoryUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -217,7 +217,7 @@ async def update_yacht_category(
+ 
+ 
+ @admin_catalog_route.delete("/yacht-categories/{category_id}", status_code=200)
+-async def delete_yacht_category(
++def delete_yacht_category(
+     category_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -237,7 +237,7 @@ async def delete_yacht_category(
+ 
+ 
+ @admin_catalog_route.get("/marinas", status_code=200)
+-async def list_marinas(
++def list_marinas(
+     status: str = Query(None),
+     region_id: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -248,7 +248,7 @@ async def list_marinas(
+ 
+ 
+ @admin_catalog_route.post("/marinas", status_code=201)
+-async def create_marina(
++def create_marina(
+     payload: MarinaCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -259,7 +259,7 @@ async def create_marina(
+ 
+ 
+ @admin_catalog_route.patch("/marinas/{marina_id}", status_code=200)
+-async def update_marina(
++def update_marina(
+     marina_id: str,
+     payload: MarinaUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -273,7 +273,7 @@ async def update_marina(
+ 
+ 
+ @admin_catalog_route.delete("/marinas/{marina_id}", status_code=200)
+-async def delete_marina(
++def delete_marina(
+     marina_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -293,7 +293,7 @@ async def delete_marina(
+ 
+ 
+ @admin_catalog_route.get("/amenities", status_code=200)
+-async def list_amenities(
++def list_amenities(
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -301,7 +301,7 @@ async def list_amenities(
+ 
+ 
+ @admin_catalog_route.post("/amenities", status_code=201)
+-async def create_amenity(
++def create_amenity(
+     payload: AmenityCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -312,7 +312,7 @@ async def create_amenity(
+ 
+ 
+ @admin_catalog_route.patch("/amenities/{amenity_id}", status_code=200)
+-async def update_amenity(
++def update_amenity(
+     amenity_id: str,
+     payload: AmenityUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -324,7 +324,7 @@ async def update_amenity(
+ 
+ 
+ @admin_catalog_route.delete("/amenities/{amenity_id}", status_code=200)
+-async def delete_amenity(
++def delete_amenity(
+     amenity_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -343,7 +343,7 @@ async def delete_amenity(
+ 
+ 
+ @admin_catalog_route.get("/yachts", status_code=200)
+-async def list_yachts(
++def list_yachts(
+     status: str = Query(None),
+     region_id: str = Query(None),
+     fleet_id: str = Query(None),
+@@ -359,7 +359,7 @@ async def list_yachts(
+ 
+ 
+ @admin_catalog_route.get("/yachts/{yacht_id}", status_code=200)
+-async def get_yacht(yacht_id: str, company_id: str = Depends(get_company_id)):
++def get_yacht(yacht_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return catalog_util.get_yacht(company_id, yacht_id)
+     except NotFound as exc:
+@@ -367,7 +367,7 @@ async def get_yacht(yacht_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_catalog_route.post("/yachts", status_code=201)
+-async def create_yacht(
++def create_yacht(
+     payload: YachtCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -383,7 +383,7 @@ async def create_yacht(
+ 
+ 
+ @admin_catalog_route.patch("/yachts/{yacht_id}", status_code=200)
+-async def update_yacht(
++def update_yacht(
+     yacht_id: str,
+     payload: YachtUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -405,7 +405,7 @@ async def update_yacht(
+ 
+ 
+ @admin_catalog_route.delete("/yachts/{yacht_id}", status_code=200)
+-async def delete_yacht(
++def delete_yacht(
+     yacht_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -424,7 +424,7 @@ async def delete_yacht(
+ 
+ 
+ @admin_catalog_route.get("/yachts/{yacht_id}/amenities", status_code=200)
+-async def list_yacht_amenities(yacht_id: str, company_id: str = Depends(get_company_id)):
++def list_yacht_amenities(yacht_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return {"amenities": catalog_util.list_yacht_amenities(company_id, yacht_id)}
+     except NotFound as exc:
+@@ -432,7 +432,7 @@ async def list_yacht_amenities(yacht_id: str, company_id: str = Depends(get_comp
+ 
+ 
+ @admin_catalog_route.put("/yachts/{yacht_id}/amenities", status_code=200)
+-async def set_yacht_amenities(
++def set_yacht_amenities(
+     yacht_id: str,
+     payload: YachtAmenitiesSet,
+     company_id: str = Depends(get_company_id),
+@@ -447,7 +447,7 @@ async def set_yacht_amenities(
+ 
+ 
+ @admin_catalog_route.get("/yachts/{yacht_id}/specification", status_code=200)
+-async def get_yacht_specification(yacht_id: str, company_id: str = Depends(get_company_id)):
++def get_yacht_specification(yacht_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return catalog_util.get_yacht_specification(company_id, yacht_id)
+     except NotFound as exc:
+@@ -455,7 +455,7 @@ async def get_yacht_specification(yacht_id: str, company_id: str = Depends(get_c
+ 
+ 
+ @admin_catalog_route.put("/yachts/{yacht_id}/specification", status_code=200)
+-async def set_yacht_specification(
++def set_yacht_specification(
+     yacht_id: str,
+     payload: YachtSpecification,
+     company_id: str = Depends(get_company_id),
+@@ -472,12 +472,12 @@ async def set_yacht_specification(
+ 
+ 
+ @admin_catalog_route.get("/yachts/{yacht_id}/documents", status_code=200)
+-async def list_yacht_documents(yacht_id: str, company_id: str = Depends(get_company_id)):
++def list_yacht_documents(yacht_id: str, company_id: str = Depends(get_company_id)):
+     return {"documents": catalog_util.list_yacht_documents(company_id, yacht_id)}
+ 
+ 
+ @admin_catalog_route.post("/yachts/{yacht_id}/documents", status_code=201)
+-async def create_yacht_document(
++def create_yacht_document(
+     yacht_id: str,
+     payload: YachtDocumentCreate,
+     company_id: str = Depends(get_company_id),
+@@ -492,7 +492,7 @@ async def create_yacht_document(
+ 
+ 
+ @admin_catalog_route.patch("/yachts/{yacht_id}/documents/{document_id}", status_code=200)
+-async def update_yacht_document(
++def update_yacht_document(
+     yacht_id: str,
+     document_id: str,
+     payload: YachtDocumentUpdate,
+@@ -507,7 +507,7 @@ async def update_yacht_document(
+ 
+ 
+ @admin_catalog_route.get("/yacht-documents/expiring", status_code=200)
+-async def list_expiring_yacht_documents(
++def list_expiring_yacht_documents(
+     within_days: int = Query(60, ge=0, le=365),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -517,12 +517,12 @@ async def list_expiring_yacht_documents(
+ 
+ 
+ @admin_catalog_route.get("/yachts/{yacht_id}/maintenance-logs", status_code=200)
+-async def list_maintenance_logs(yacht_id: str, company_id: str = Depends(get_company_id)):
++def list_maintenance_logs(yacht_id: str, company_id: str = Depends(get_company_id)):
+     return {"maintenance_logs": catalog_util.list_maintenance_logs(company_id, yacht_id)}
+ 
+ 
+ @admin_catalog_route.post("/yachts/{yacht_id}/maintenance-logs", status_code=201)
+-async def create_maintenance_log(
++def create_maintenance_log(
+     yacht_id: str,
+     payload: MaintenanceLogCreate,
+     company_id: str = Depends(get_company_id),
+@@ -536,7 +536,7 @@ async def create_maintenance_log(
+ 
+ 
+ @admin_catalog_route.patch("/yachts/{yacht_id}/maintenance-logs/{log_id}", status_code=200)
+-async def update_maintenance_log(
++def update_maintenance_log(
+     yacht_id: str,
+     log_id: str,
+     payload: MaintenanceLogUpdate,
+@@ -551,7 +551,7 @@ async def update_maintenance_log(
+ 
+ 
+ @admin_catalog_route.get("/maintenance-logs/service-due", status_code=200)
+-async def list_service_due(
++def list_service_due(
+     within_days: int = Query(30, ge=0, le=365),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -567,7 +567,7 @@ async def list_service_due(
+ 
+ 
+ @admin_catalog_route.get("/resources", status_code=200)
+-async def list_resources(
++def list_resources(
+     status: str = Query(None),
+     kind: str = Query(None),
+     region_id: str = Query(None),
+@@ -579,7 +579,7 @@ async def list_resources(
+ 
+ 
+ @admin_catalog_route.post("/resources", status_code=201)
+-async def create_resource(
++def create_resource(
+     payload: ResourceCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -592,7 +592,7 @@ async def create_resource(
+ 
+ 
+ @admin_catalog_route.patch("/resources/{resource_id}", status_code=200)
+-async def update_resource(
++def update_resource(
+     resource_id: str,
+     payload: ResourceUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -606,7 +606,7 @@ async def update_resource(
+ 
+ 
+ @admin_catalog_route.delete("/resources/{resource_id}", status_code=200)
+-async def delete_resource(
++def delete_resource(
+     resource_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -621,7 +621,7 @@ async def delete_resource(
+ 
+ 
+ @admin_catalog_route.get("/resources/{resource_id}/usage", status_code=200)
+-async def get_resource_usage(
++def get_resource_usage(
+     resource_id: str,
+     date_from: datetime = Query(None, alias="from"),
+     date_to: datetime = Query(None, alias="to"),
+@@ -638,7 +638,7 @@ async def get_resource_usage(
+ 
+ 
+ @admin_catalog_route.get("/resource-requirements", status_code=200)
+-async def list_resource_requirements(
++def list_resource_requirements(
+     resource_id: str = Query(None),
+     tour_type_id: str = Query(None),
+     offering_id: str = Query(None),
+@@ -651,7 +651,7 @@ async def list_resource_requirements(
+ 
+ 
+ @admin_catalog_route.post("/resource-requirements", status_code=201)
+-async def create_resource_requirement(
++def create_resource_requirement(
+     payload: ResourceRequirementCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -666,7 +666,7 @@ async def create_resource_requirement(
+ 
+ 
+ @admin_catalog_route.patch("/resource-requirements/{requirement_id}", status_code=200)
+-async def update_resource_requirement(
++def update_resource_requirement(
+     requirement_id: str,
+     payload: ResourceRequirementUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -680,7 +680,7 @@ async def update_resource_requirement(
+ 
+ 
+ @admin_catalog_route.delete("/resource-requirements/{requirement_id}", status_code=200)
+-async def delete_resource_requirement(
++def delete_resource_requirement(
+     requirement_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -697,7 +697,7 @@ async def delete_resource_requirement(
+ 
+ 
+ @admin_catalog_route.get("/tour-types", status_code=200)
+-async def list_tour_types(
++def list_tour_types(
+     status: str = Query(None),
+     family: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -709,7 +709,7 @@ async def list_tour_types(
+ 
+ 
+ @admin_catalog_route.get("/tour-types/{tour_type_id}", status_code=200)
+-async def get_tour_type(tour_type_id: str, company_id: str = Depends(get_company_id)):
++def get_tour_type(tour_type_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return catalog_util.get_tour_type(company_id, tour_type_id)
+     except NotFound as exc:
+@@ -717,7 +717,7 @@ async def get_tour_type(tour_type_id: str, company_id: str = Depends(get_company
+ 
+ 
+ @admin_catalog_route.post("/tour-types", status_code=201)
+-async def create_tour_type(
++def create_tour_type(
+     payload: TourTypeCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -743,7 +743,7 @@ async def create_tour_type(
+ 
+ 
+ @admin_catalog_route.patch("/tour-types/{tour_type_id}", status_code=200)
+-async def update_tour_type(
++def update_tour_type(
+     tour_type_id: str,
+     payload: TourTypeUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -774,7 +774,7 @@ async def update_tour_type(
+ 
+ 
+ @admin_catalog_route.delete("/tour-types/{tour_type_id}", status_code=200)
+-async def delete_tour_type(
++def delete_tour_type(
+     tour_type_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -798,7 +798,7 @@ async def delete_tour_type(
+ 
+ 
+ @admin_catalog_route.get("/tour-types/{tour_type_id}/variants", status_code=200)
+-async def list_tour_type_variants(
++def list_tour_type_variants(
+     tour_type_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -812,7 +812,7 @@ async def list_tour_type_variants(
+ 
+ 
+ @admin_catalog_route.post("/tour-types/{tour_type_id}/variants", status_code=201)
+-async def create_tour_type_variant(
++def create_tour_type_variant(
+     tour_type_id: str,
+     payload: TourTypeVariantCreate,
+     company_id: str = Depends(get_company_id),
+@@ -837,7 +837,7 @@ async def create_tour_type_variant(
+ 
+ 
+ @admin_catalog_route.patch("/tour-type-variants/{variant_id}", status_code=200)
+-async def update_tour_type_variant(
++def update_tour_type_variant(
+     variant_id: str,
+     payload: TourTypeVariantUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -853,7 +853,7 @@ async def update_tour_type_variant(
+ 
+ 
+ @admin_catalog_route.delete("/tour-type-variants/{variant_id}", status_code=200)
+-async def delete_tour_type_variant(
++def delete_tour_type_variant(
+     variant_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -875,7 +875,7 @@ async def delete_tour_type_variant(
+ 
+ 
+ @admin_catalog_route.get("/pickup-locations", status_code=200)
+-async def list_pickup_locations(
++def list_pickup_locations(
+     region_id: str = Query(None),
+     active_only: bool = Query(False),
+     company_id: str = Depends(get_company_id),
+@@ -887,7 +887,7 @@ async def list_pickup_locations(
+ 
+ 
+ @admin_catalog_route.post("/pickup-locations", status_code=201)
+-async def create_pickup_location(
++def create_pickup_location(
+     payload: PickupLocationCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -908,7 +908,7 @@ async def create_pickup_location(
+ 
+ 
+ @admin_catalog_route.patch("/pickup-locations/{pickup_location_id}", status_code=200)
+-async def update_pickup_location(
++def update_pickup_location(
+     pickup_location_id: str,
+     payload: PickupLocationUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -928,7 +928,7 @@ async def update_pickup_location(
+ 
+ 
+ @admin_catalog_route.delete("/pickup-locations/{pickup_location_id}", status_code=200)
+-async def delete_pickup_location(
++def delete_pickup_location(
+     pickup_location_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -949,7 +949,7 @@ async def delete_pickup_location(
+ 
+ 
+ @admin_catalog_route.get("/offerings", status_code=200)
+-async def list_offerings(
++def list_offerings(
+     yacht_id: str = Query(None),
+     tour_type_id: str = Query(None),
+     status: str = Query(None),
+@@ -962,7 +962,7 @@ async def list_offerings(
+ 
+ 
+ @admin_catalog_route.get("/offerings/{offering_id}", status_code=200)
+-async def get_offering(offering_id: str, company_id: str = Depends(get_company_id)):
++def get_offering(offering_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return catalog_util.get_offering(company_id, offering_id)
+     except NotFound as exc:
+@@ -970,7 +970,7 @@ async def get_offering(offering_id: str, company_id: str = Depends(get_company_i
+ 
+ 
+ @admin_catalog_route.post("/offerings", status_code=201)
+-async def create_offering(
++def create_offering(
+     payload: OfferingCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -1000,7 +1000,7 @@ async def create_offering(
+ 
+ 
+ @admin_catalog_route.patch("/offerings/{offering_id}", status_code=200)
+-async def update_offering(
++def update_offering(
+     offering_id: str,
+     payload: OfferingUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -1026,7 +1026,7 @@ async def update_offering(
+ 
+ 
+ @admin_catalog_route.delete("/offerings/{offering_id}", status_code=200)
+-async def delete_offering(
++def delete_offering(
+     offering_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+diff --git a/routes/admin_crew.py b/routes/admin_crew.py
+index da30475..6494ca8 100644
+--- a/routes/admin_crew.py
++++ b/routes/admin_crew.py
+@@ -87,7 +87,7 @@ _DOMAIN_ERRORS = (NotFound, Conflict, ValidationFailed, CrewRuleError)
+ 
+ 
+ @admin_crew_route.get("/crew", status_code=200)
+-async def list_crew(
++def list_crew(
+     status: str = Query(None),
+     role: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -97,7 +97,7 @@ async def list_crew(
+ 
+ 
+ @admin_crew_route.get("/crew/{crew_member_id}", status_code=200)
+-async def get_crew_member(
++def get_crew_member(
+     crew_member_id: str,
+     on_date: date = Query(
+         None,
+@@ -119,7 +119,7 @@ async def get_crew_member(
+ 
+ 
+ @admin_crew_route.post("/crew", status_code=201)
+-async def create_crew_member(
++def create_crew_member(
+     payload: CrewMemberCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -133,7 +133,7 @@ async def create_crew_member(
+ 
+ 
+ @admin_crew_route.patch("/crew/{crew_member_id}", status_code=200)
+-async def update_crew_member(
++def update_crew_member(
+     crew_member_id: str,
+     payload: CrewMemberUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -152,7 +152,7 @@ async def update_crew_member(
+ 
+ 
+ @admin_crew_route.delete("/crew/{crew_member_id}", status_code=200)
+-async def delete_crew_member(
++def delete_crew_member(
+     crew_member_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -175,7 +175,7 @@ async def delete_crew_member(
+ 
+ 
+ @admin_crew_route.get("/crew/{crew_member_id}/certifications", status_code=200)
+-async def list_certifications(
++def list_certifications(
+     crew_member_id: str,
+     on_date: date = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -189,7 +189,7 @@ async def list_certifications(
+ 
+ 
+ @admin_crew_route.post("/crew/{crew_member_id}/certifications", status_code=201)
+-async def add_certification(
++def add_certification(
+     crew_member_id: str,
+     payload: CertificationCreate,
+     company_id: str = Depends(get_company_id),
+@@ -205,7 +205,7 @@ async def add_certification(
+ 
+ @admin_crew_route.patch(
+     "/crew/{crew_member_id}/certifications/{certification_id}", status_code=200)
+-async def update_certification(
++def update_certification(
+     crew_member_id: str,
+     certification_id: str,
+     payload: CertificationUpdate,
+@@ -224,7 +224,7 @@ async def update_certification(
+ 
+ @admin_crew_route.delete(
+     "/crew/{crew_member_id}/certifications/{certification_id}", status_code=200)
+-async def delete_certification(
++def delete_certification(
+     crew_member_id: str,
+     certification_id: str,
+     company_id: str = Depends(get_company_id),
+@@ -245,7 +245,7 @@ async def delete_certification(
+ 
+ 
+ @admin_crew_route.get("/crew/{crew_member_id}/yachts", status_code=200)
+-async def list_qualifications(
++def list_qualifications(
+     crew_member_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -258,7 +258,7 @@ async def list_qualifications(
+ 
+ 
+ @admin_crew_route.put("/crew/{crew_member_id}/yachts/{yacht_id}", status_code=200)
+-async def set_qualification(
++def set_qualification(
+     crew_member_id: str,
+     yacht_id: str,
+     payload: QualificationUpsert,
+@@ -278,7 +278,7 @@ async def set_qualification(
+ 
+ @admin_crew_route.delete(
+     "/crew/{crew_member_id}/yachts/{yacht_id}", status_code=200)
+-async def remove_qualification(
++def remove_qualification(
+     crew_member_id: str,
+     yacht_id: str,
+     company_id: str = Depends(get_company_id),
+@@ -295,7 +295,7 @@ async def remove_qualification(
+ 
+ 
+ @admin_crew_route.get("/crew/{crew_member_id}/unavailability", status_code=200)
+-async def list_unavailability(
++def list_unavailability(
+     crew_member_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -308,7 +308,7 @@ async def list_unavailability(
+ 
+ 
+ @admin_crew_route.post("/crew/{crew_member_id}/unavailability", status_code=201)
+-async def add_unavailability(
++def add_unavailability(
+     crew_member_id: str,
+     payload: UnavailabilityCreate,
+     company_id: str = Depends(get_company_id),
+@@ -324,7 +324,7 @@ async def add_unavailability(
+ 
+ @admin_crew_route.delete(
+     "/crew/{crew_member_id}/unavailability/{block_id}", status_code=200)
+-async def remove_unavailability(
++def remove_unavailability(
+     crew_member_id: str,
+     block_id: str,
+     company_id: str = Depends(get_company_id),
+@@ -341,7 +341,7 @@ async def remove_unavailability(
+ 
+ 
+ @admin_crew_route.get("/crew-requirements", status_code=200)
+-async def list_requirements(
++def list_requirements(
+     scope_type: str = Query(None),
+     scope_id: str = Query(None),
+     role: str = Query(None),
+@@ -359,7 +359,7 @@ async def list_requirements(
+ 
+ 
+ @admin_crew_route.post("/crew-requirements", status_code=201)
+-async def create_requirement(
++def create_requirement(
+     payload: CrewRequirementCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -372,7 +372,7 @@ async def create_requirement(
+ 
+ 
+ @admin_crew_route.patch("/crew-requirements/{requirement_id}", status_code=200)
+-async def update_requirement(
++def update_requirement(
+     requirement_id: str,
+     payload: CrewRequirementUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -386,7 +386,7 @@ async def update_requirement(
+ 
+ 
+ @admin_crew_route.delete("/crew-requirements/{requirement_id}", status_code=200)
+-async def delete_requirement(
++def delete_requirement(
+     requirement_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -400,7 +400,7 @@ async def delete_requirement(
+ 
+ @admin_crew_route.get(
+     "/offerings/{offering_id}/crew-requirements", status_code=200)
+-async def resolve_requirements(
++def resolve_requirements(
+     offering_id: str,
+     party_size: int = Query(None, ge=1, le=500),
+     duration_minutes: int = Query(None, ge=1),
+@@ -439,7 +439,7 @@ async def resolve_requirements(
+ 
+ 
+ @admin_crew_route.get("/bookings/{booking_id}/crew-candidates", status_code=200)
+-async def list_crew_candidates(
++def list_crew_candidates(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -457,7 +457,7 @@ async def list_crew_candidates(
+ 
+ 
+ @admin_crew_route.get("/bookings/{booking_id}/assignments", status_code=200)
+-async def list_booking_assignments(
++def list_booking_assignments(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -471,7 +471,7 @@ async def list_booking_assignments(
+ 
+ 
+ @admin_crew_route.post("/bookings/{booking_id}/assignments", status_code=201)
+-async def create_assignment(
++def create_assignment(
+     booking_id: str,
+     payload: AssignmentCreate,
+     company_id: str = Depends(get_company_id),
+@@ -495,7 +495,7 @@ async def create_assignment(
+ 
+ @admin_crew_route.post(
+     "/bookings/{booking_id}/assignments/{assignment_id}/replace", status_code=201)
+-async def replace_assignment(
++def replace_assignment(
+     booking_id: str,
+     assignment_id: str,
+     payload: AssignmentReplace,
+@@ -519,7 +519,7 @@ async def replace_assignment(
+ 
+ @admin_crew_route.delete(
+     "/bookings/{booking_id}/assignments/{assignment_id}", status_code=200)
+-async def release_assignment(
++def release_assignment(
+     booking_id: str,
+     assignment_id: str,
+     payload: AssignmentNote = AssignmentNote(),
+diff --git a/routes/admin_pricing.py b/routes/admin_pricing.py
+index e096ec6..0f3fe8d 100644
+--- a/routes/admin_pricing.py
++++ b/routes/admin_pricing.py
+@@ -74,7 +74,7 @@ def _translate(exc):
+ 
+ 
+ @admin_pricing_route.get("/seasons", status_code=200)
+-async def list_seasons(
++def list_seasons(
+     status: str = Query(None),
+     on_date: str = Query(None, description="Only seasons containing this date."),
+     company_id: str = Depends(get_company_id),
+@@ -87,7 +87,7 @@ async def list_seasons(
+ 
+ 
+ @admin_pricing_route.get("/seasons/{season_id}", status_code=200)
+-async def get_season(season_id: str, company_id: str = Depends(get_company_id)):
++def get_season(season_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return pricing_util.get_season(company_id, season_id)
+     except NotFound as exc:
+@@ -95,7 +95,7 @@ async def get_season(season_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_pricing_route.post("/seasons", status_code=201)
+-async def create_season(
++def create_season(
+     payload: SeasonCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -116,7 +116,7 @@ async def create_season(
+ 
+ 
+ @admin_pricing_route.patch("/seasons/{season_id}", status_code=200)
+-async def update_season(
++def update_season(
+     season_id: str,
+     payload: SeasonUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -141,7 +141,7 @@ async def update_season(
+ 
+ 
+ @admin_pricing_route.delete("/seasons/{season_id}", status_code=200)
+-async def delete_season(
++def delete_season(
+     season_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -161,7 +161,7 @@ async def delete_season(
+ 
+ 
+ @admin_pricing_route.get("/rate-cards", status_code=200)
+-async def list_rate_cards(
++def list_rate_cards(
+     offering_id: str = Query(None),
+     tour_type_id: str = Query(None),
+     status: str = Query(None),
+@@ -175,7 +175,7 @@ async def list_rate_cards(
+ 
+ 
+ @admin_pricing_route.get("/rate-cards/{rate_card_id}", status_code=200)
+-async def get_rate_card(
++def get_rate_card(
+     rate_card_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -187,7 +187,7 @@ async def get_rate_card(
+ 
+ 
+ @admin_pricing_route.post("/rate-cards", status_code=201)
+-async def create_rate_card(
++def create_rate_card(
+     payload: RateCardCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -214,7 +214,7 @@ async def create_rate_card(
+ 
+ 
+ @admin_pricing_route.patch("/rate-cards/{rate_card_id}", status_code=200)
+-async def update_rate_card(
++def update_rate_card(
+     rate_card_id: str,
+     payload: RateCardUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -239,7 +239,7 @@ async def update_rate_card(
+ 
+ 
+ @admin_pricing_route.delete("/rate-cards/{rate_card_id}", status_code=200)
+-async def delete_rate_card(
++def delete_rate_card(
+     rate_card_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -260,7 +260,7 @@ async def delete_rate_card(
+ 
+ 
+ @admin_pricing_route.get("/rate-cards/{rate_card_id}/entries", status_code=200)
+-async def list_entries(
++def list_entries(
+     rate_card_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -271,7 +271,7 @@ async def list_entries(
+ 
+ 
+ @admin_pricing_route.post("/rate-cards/{rate_card_id}/entries", status_code=201)
+-async def create_entry(
++def create_entry(
+     rate_card_id: str,
+     payload: RateCardEntryCreate,
+     company_id: str = Depends(get_company_id),
+@@ -299,7 +299,7 @@ async def create_entry(
+ 
+ 
+ @admin_pricing_route.patch("/rate-card-entries/{entry_id}", status_code=200)
+-async def update_entry(
++def update_entry(
+     entry_id: str,
+     payload: RateCardEntryUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -319,7 +319,7 @@ async def update_entry(
+ 
+ 
+ @admin_pricing_route.delete("/rate-card-entries/{entry_id}", status_code=200)
+-async def delete_rate_card_entry(
++def delete_rate_card_entry(
+     entry_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -344,7 +344,7 @@ async def delete_rate_card_entry(
+ 
+ 
+ @admin_pricing_route.get("/fees", status_code=200)
+-async def list_fees(
++def list_fees(
+     scope_type: str = Query(None, description="company | tour_type | offering"),
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -355,7 +355,7 @@ async def list_fees(
+ 
+ 
+ @admin_pricing_route.get("/fees/{fee_id}", status_code=200)
+-async def get_fee(fee_id: str, company_id: str = Depends(get_company_id)):
++def get_fee(fee_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return adjustment_util.get_fee(company_id, fee_id)
+     except NotFound as exc:
+@@ -363,7 +363,7 @@ async def get_fee(fee_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_pricing_route.post("/fees", status_code=201)
+-async def create_fee(
++def create_fee(
+     payload: FeeRuleCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -386,7 +386,7 @@ async def create_fee(
+ 
+ 
+ @admin_pricing_route.patch("/fees/{fee_id}", status_code=200)
+-async def update_fee(
++def update_fee(
+     fee_id: str,
+     payload: FeeRuleUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -403,7 +403,7 @@ async def update_fee(
+ 
+ 
+ @admin_pricing_route.delete("/fees/{fee_id}", status_code=200)
+-async def delete_fee(
++def delete_fee(
+     fee_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -421,7 +421,7 @@ async def delete_fee(
+ 
+ 
+ @admin_pricing_route.get("/taxes", status_code=200)
+-async def list_taxes(
++def list_taxes(
+     scope_type: str = Query(None),
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -433,7 +433,7 @@ async def list_taxes(
+ 
+ 
+ @admin_pricing_route.get("/taxes/{tax_id}", status_code=200)
+-async def get_tax(tax_id: str, company_id: str = Depends(get_company_id)):
++def get_tax(tax_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return adjustment_util.get_tax(company_id, tax_id)
+     except NotFound as exc:
+@@ -441,7 +441,7 @@ async def get_tax(tax_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_pricing_route.post("/taxes", status_code=201)
+-async def create_tax(
++def create_tax(
+     payload: TaxRuleCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -468,7 +468,7 @@ async def create_tax(
+ 
+ 
+ @admin_pricing_route.patch("/taxes/{tax_id}", status_code=200)
+-async def update_tax(
++def update_tax(
+     tax_id: str,
+     payload: TaxRuleUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -483,7 +483,7 @@ async def update_tax(
+ 
+ 
+ @admin_pricing_route.delete("/taxes/{tax_id}", status_code=200)
+-async def delete_tax(
++def delete_tax(
+     tax_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -503,7 +503,7 @@ async def delete_tax(
+ 
+ 
+ @admin_pricing_route.get("/discounts", status_code=200)
+-async def list_discounts(
++def list_discounts(
+     status: str = Query(None),
+     code: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -514,7 +514,7 @@ async def list_discounts(
+ 
+ 
+ @admin_pricing_route.get("/discounts/{discount_id}", status_code=200)
+-async def get_discount(discount_id: str, company_id: str = Depends(get_company_id)):
++def get_discount(discount_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return adjustment_util.get_discount(company_id, discount_id)
+     except NotFound as exc:
+@@ -522,7 +522,7 @@ async def get_discount(discount_id: str, company_id: str = Depends(get_company_i
+ 
+ 
+ @admin_pricing_route.post("/discounts", status_code=201)
+-async def create_discount(
++def create_discount(
+     payload: DiscountCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -548,7 +548,7 @@ async def create_discount(
+ 
+ 
+ @admin_pricing_route.patch("/discounts/{discount_id}", status_code=200)
+-async def update_discount(
++def update_discount(
+     discount_id: str,
+     payload: DiscountUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -568,7 +568,7 @@ async def update_discount(
+ 
+ 
+ @admin_pricing_route.delete("/discounts/{discount_id}", status_code=200)
+-async def delete_discount(
++def delete_discount(
+     discount_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -584,7 +584,7 @@ async def delete_discount(
+ 
+ 
+ @admin_pricing_route.get("/credit-notes", status_code=200)
+-async def list_credits(
++def list_credits(
+     customer_id: str = Query(None),
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -595,7 +595,7 @@ async def list_credits(
+ 
+ 
+ @admin_pricing_route.get("/credit-notes/{credit_id}", status_code=200)
+-async def get_credit(credit_id: str, company_id: str = Depends(get_company_id)):
++def get_credit(credit_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return adjustment_util.get_credit(company_id, credit_id)
+     except NotFound as exc:
+@@ -603,7 +603,7 @@ async def get_credit(credit_id: str, company_id: str = Depends(get_company_id)):
+ 
+ 
+ @admin_pricing_route.post("/credit-notes", status_code=201)
+-async def create_credit(
++def create_credit(
+     payload: CreditNoteCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -626,7 +626,7 @@ async def create_credit(
+ 
+ 
+ @admin_pricing_route.post("/credit-notes/{credit_id}/void", status_code=200)
+-async def void_credit(
++def void_credit(
+     credit_id: str,
+     payload: CreditNoteVoid,
+     company_id: str = Depends(get_company_id),
+@@ -654,7 +654,7 @@ async def void_credit(
+ 
+ 
+ @admin_pricing_route.get("/deposit-policies", status_code=200)
+-async def list_deposit_policies(
++def list_deposit_policies(
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -664,7 +664,7 @@ async def list_deposit_policies(
+ 
+ 
+ @admin_pricing_route.get("/deposit-policies/{policy_id}", status_code=200)
+-async def get_deposit_policy(
++def get_deposit_policy(
+     policy_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -675,7 +675,7 @@ async def get_deposit_policy(
+ 
+ 
+ @admin_pricing_route.post("/deposit-policies", status_code=201)
+-async def create_deposit_policy(
++def create_deposit_policy(
+     payload: DepositPolicyCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -699,7 +699,7 @@ async def create_deposit_policy(
+ 
+ 
+ @admin_pricing_route.patch("/deposit-policies/{policy_id}", status_code=200)
+-async def update_deposit_policy(
++def update_deposit_policy(
+     policy_id: str,
+     payload: DepositPolicyUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -716,7 +716,7 @@ async def update_deposit_policy(
+ 
+ 
+ @admin_pricing_route.delete("/deposit-policies/{policy_id}", status_code=200)
+-async def delete_deposit_policy(
++def delete_deposit_policy(
+     policy_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -731,7 +731,7 @@ async def delete_deposit_policy(
+ 
+ 
+ @admin_pricing_route.get("/cancellation-policies", status_code=200)
+-async def list_cancellation_policies(
++def list_cancellation_policies(
+     status: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -741,7 +741,7 @@ async def list_cancellation_policies(
+ 
+ 
+ @admin_pricing_route.get("/cancellation-policies/{policy_id}", status_code=200)
+-async def get_cancellation_policy(
++def get_cancellation_policy(
+     policy_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -753,7 +753,7 @@ async def get_cancellation_policy(
+ 
+ 
+ @admin_pricing_route.post("/cancellation-policies", status_code=201)
+-async def create_cancellation_policy(
++def create_cancellation_policy(
+     payload: CancellationPolicyCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -782,7 +782,7 @@ async def create_cancellation_policy(
+ 
+ 
+ @admin_pricing_route.patch("/cancellation-policies/{policy_id}", status_code=200)
+-async def update_cancellation_policy(
++def update_cancellation_policy(
+     policy_id: str,
+     payload: CancellationPolicyUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -807,7 +807,7 @@ async def update_cancellation_policy(
+ 
+ 
+ @admin_pricing_route.delete("/cancellation-policies/{policy_id}", status_code=200)
+-async def delete_cancellation_policy(
++def delete_cancellation_policy(
+     policy_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -827,7 +827,7 @@ async def delete_cancellation_policy(
+ 
+ 
+ @admin_pricing_route.post("/pricing/preview", status_code=200)
+-async def preview_price(
++def preview_price(
+     payload: PricePreview,
+     company_id: str = Depends(get_company_id),
+ ):
+diff --git a/routes/availability.py b/routes/availability.py
+index 30b5104..1204efb 100644
+--- a/routes/availability.py
++++ b/routes/availability.py
+@@ -26,7 +26,7 @@ availability_route = APIRouter(tags=["availability"])
+ 
+ 
+ @availability_route.get("/offerings/{offering_id}/availabilities", status_code=200)
+-async def list_offering_availabilities(
++def list_offering_availabilities(
+     offering_id: str,
+     date_from: datetime = Query(None, alias="from"),
+     date_to: datetime = Query(None, alias="to"),
+@@ -54,7 +54,7 @@ async def list_offering_availabilities(
+ 
+ 
+ @availability_route.get("/availabilities/{availability_id}", status_code=200)
+-async def get_availability(
++def get_availability(
+     availability_id: str,
+     party_size: int = Query(None, ge=1, le=500),
+     company_id: str = Depends(get_company_id),
+@@ -68,7 +68,7 @@ async def get_availability(
+ 
+ 
+ @availability_route.get("/calendar", status_code=200)
+-async def get_calendar(
++def get_calendar(
+     start_date: date = Query(None, description="First day, inclusive (UTC). Optional."),
+     end_date: date = Query(None, description="Last day, inclusive (UTC). Optional."),
+     date_from: datetime = Query(
+@@ -135,7 +135,7 @@ def _calendar_window(start_date, end_date, date_from, date_to):
+ 
+ 
+ @availability_route.post("/availabilities/{availability_id}/hold", status_code=201)
+-async def create_hold(
++def create_hold(
+     availability_id: str,
+     payload: HoldCreate,
+     response: Response,
+@@ -207,7 +207,7 @@ async def create_hold(
+ 
+ 
+ @availability_route.delete("/holds/{hold_token}", status_code=204)
+-async def release_hold(hold_token: str, company_id: str = Depends(get_company_id)):
++def release_hold(hold_token: str, company_id: str = Depends(get_company_id)):
+     try:
+         hold_util.release_hold(company_id, hold_token)
+     except hold_util.HoldNotFound as exc:
+@@ -216,7 +216,7 @@ async def release_hold(hold_token: str, company_id: str = Depends(get_company_id
+ 
+ 
+ @availability_route.post("/holds/{hold_token}/extend", status_code=200)
+-async def extend_hold(
++def extend_hold(
+     hold_token: str,
+     payload: HoldExtend = HoldExtend(),
+     company_id: str = Depends(get_company_id),
+@@ -242,7 +242,7 @@ internal_route = APIRouter(prefix="/internal", tags=["internal"])
+ 
+ 
+ @internal_route.post("/holds/{hold_token}/convert", status_code=200)
+-async def convert_hold(
++def convert_hold(
+     hold_token: str,
+     payload: HoldConvert,
+     company_id: str = Depends(get_company_id),
+diff --git a/routes/bookings.py b/routes/bookings.py
+index 960e356..571e3c5 100644
+--- a/routes/bookings.py
++++ b/routes/bookings.py
+@@ -105,7 +105,7 @@ _ERRORS = (ValidationFailed, NotFound, Conflict, CrewConflict, NotBookable,
+ 
+ 
+ @booking_route.get("", status_code=200)
+-async def list_bookings(
++def list_bookings(
+     status: list[str] = Query(None),
+     customer_id: str = Query(None),
+     yacht_id: str = Query(None),
+@@ -138,7 +138,7 @@ async def list_bookings(
+ 
+ 
+ @booking_route.get("/{booking_id}", status_code=200)
+-async def get_booking(booking_id: str, company_id: str = Depends(get_company_id)):
++def get_booking(booking_id: str, company_id: str = Depends(get_company_id)):
+     """One booking. Accepts the id or the reference — an operator has `BK-1042`."""
+     try:
+         return booking_util.get_booking(company_id, booking_id)
+@@ -147,7 +147,7 @@ async def get_booking(booking_id: str, company_id: str = Depends(get_company_id)
+ 
+ 
+ @booking_route.get("/{booking_id}/timeline", status_code=200)
+-async def get_timeline(booking_id: str, company_id: str = Depends(get_company_id)):
++def get_timeline(booking_id: str, company_id: str = Depends(get_company_id)):
+     """Everything that happened to this booking, oldest first.
+ 
+     Append-only. Entries with `from_status` and `to_status` are transitions;
+@@ -161,7 +161,7 @@ async def get_timeline(booking_id: str, company_id: str = Depends(get_company_id
+ 
+ 
+ @booking_route.post("", status_code=201)
+-async def create_booking(
++def create_booking(
+     payload: BookingCreate,
+     background_tasks: BackgroundTasks,
+     company_id: str = Depends(get_company_id),
+@@ -203,7 +203,7 @@ async def create_booking(
+ 
+ 
+ @booking_route.patch("/{booking_id}", status_code=200)
+-async def update_booking(
++def update_booking(
+     booking_id: str,
+     payload: BookingUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -219,7 +219,7 @@ async def update_booking(
+ 
+ 
+ @booking_route.post("/{booking_id}/status", status_code=200)
+-async def change_status(
++def change_status(
+     booking_id: str,
+     payload: BookingStatusUpdate,
+     background_tasks: BackgroundTasks,
+@@ -262,7 +262,7 @@ async def change_status(
+ 
+ 
+ @booking_route.get("/{booking_id}/refund-quote", status_code=200)
+-async def refund_quote(
++def refund_quote(
+     booking_id: str,
+     reason: str = Query(None, description="Try a reason — 'weather' bypasses "
+                                           "the tier ladder."),
+@@ -286,7 +286,7 @@ async def refund_quote(
+ 
+ 
+ @booking_route.post("/{booking_id}/cancel", status_code=200)
+-async def cancel_booking(
++def cancel_booking(
+     booking_id: str,
+     payload: BookingCancel,
+     company_id: str = Depends(get_company_id),
+@@ -317,7 +317,7 @@ async def cancel_booking(
+ 
+ 
+ @booking_route.post("/{booking_id}/reschedule/preview", status_code=200)
+-async def preview_reschedule(
++def preview_reschedule(
+     booking_id: str,
+     payload: RescheduleRequest,
+     company_id: str = Depends(get_company_id),
+@@ -341,7 +341,7 @@ async def preview_reschedule(
+ 
+ 
+ @booking_route.post("/{booking_id}/reschedule", status_code=200)
+-async def reschedule(
++def reschedule(
+     booking_id: str,
+     payload: RescheduleRequest,
+     company_id: str = Depends(get_company_id),
+@@ -365,7 +365,7 @@ async def reschedule(
+ 
+ 
+ @booking_route.get("/{booking_id}/reschedules", status_code=200)
+-async def reschedule_history(
++def reschedule_history(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -377,7 +377,7 @@ async def reschedule_history(
+ 
+ 
+ @booking_route.put("/{booking_id}/price-lines", status_code=200)
+-async def reprice(
++def reprice(
+     booking_id: str,
+     payload: BookingReprice,
+     company_id: str = Depends(get_company_id),
+diff --git a/routes/catalog.py b/routes/catalog.py
+index a984b2a..fef59c4 100644
+--- a/routes/catalog.py
++++ b/routes/catalog.py
+@@ -21,7 +21,7 @@ catalog_route = APIRouter(prefix="/catalog", tags=["catalog"])
+ 
+ 
+ @catalog_route.get("/yachts", status_code=200)
+-async def list_yachts(
++def list_yachts(
+     region_id: str = Query(None),
+     category_id: str = Query(None),
+     amenity_id: str = Query(None),
+@@ -35,7 +35,7 @@ async def list_yachts(
+ 
+ 
+ @catalog_route.get("/yachts/{yacht_id}/amenities", status_code=200)
+-async def list_yacht_amenities(
++def list_yacht_amenities(
+     yacht_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -49,7 +49,7 @@ async def list_yacht_amenities(
+ 
+ 
+ @catalog_route.get("/yacht-categories", status_code=200)
+-async def list_yacht_categories(company_id: str = Depends(get_company_id)):
++def list_yacht_categories(company_id: str = Depends(get_company_id)):
+     """The kinds of boat a customer filters `/yachts` by (§4.2)."""
+     return {"yacht_categories": catalog_util.list_yacht_categories(
+         company_id, status=ReferenceStatus.ACTIVE
+@@ -57,7 +57,7 @@ async def list_yacht_categories(company_id: str = Depends(get_company_id)):
+ 
+ 
+ @catalog_route.get("/amenities", status_code=200)
+-async def list_amenities(company_id: str = Depends(get_company_id)):
++def list_amenities(company_id: str = Depends(get_company_id)):
+     """The amenities a customer filters `/yachts` by (§4.5)."""
+     return {"amenities": catalog_util.list_amenities(
+         company_id, status=ReferenceStatus.ACTIVE, filterable_only=True
+@@ -65,7 +65,7 @@ async def list_amenities(company_id: str = Depends(get_company_id)):
+ 
+ 
+ @catalog_route.get("/tour-types", status_code=200)
+-async def list_tour_types(
++def list_tour_types(
+     family: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -80,7 +80,7 @@ async def list_tour_types(
+ 
+ 
+ @catalog_route.get("/tour-types/{tour_type_id}/add-ons", status_code=200)
+-async def list_tour_type_add_ons(
++def list_tour_type_add_ons(
+     tour_type_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -112,7 +112,7 @@ async def list_tour_type_add_ons(
+ 
+ 
+ @catalog_route.get("/tour-types/{tour_type_id}/variants", status_code=200)
+-async def list_tour_type_variants(
++def list_tour_type_variants(
+     tour_type_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -133,7 +133,7 @@ async def list_tour_type_variants(
+ 
+ 
+ @catalog_route.get("/pickup-locations", status_code=200)
+-async def list_pickup_locations(
++def list_pickup_locations(
+     region_id: str = Query(None),
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -149,7 +149,7 @@ async def list_pickup_locations(
+ 
+ 
+ @catalog_route.get("/offerings", status_code=200)
+-async def list_offerings(
++def list_offerings(
+     yacht_id: str = Query(None),
+     tour_type_id: str = Query(None),
+     company_id: str = Depends(get_company_id),
+@@ -166,7 +166,7 @@ async def list_offerings(
+ 
+ 
+ @catalog_route.get("/offerings/{offering_id}", status_code=200)
+-async def get_offering(
++def get_offering(
+     offering_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+diff --git a/routes/crew.py b/routes/crew.py
+index f0b0ad6..e260c08 100644
+--- a/routes/crew.py
++++ b/routes/crew.py
+@@ -37,7 +37,7 @@ _ERRORS = (ValidationFailed, NotFound, Conflict)
+ 
+ 
+ @crew_route.get("/crew/assignments", status_code=200)
+-async def list_my_assignments(
++def list_my_assignments(
+     date_from: datetime = Query(None, alias="from"),
+     date_to: datetime = Query(None, alias="to"),
+     include_past: bool = Query(
+@@ -58,7 +58,7 @@ async def list_my_assignments(
+ 
+ 
+ @crew_route.post("/assignments/{assignment_id}/accept", status_code=200)
+-async def accept_assignment(
++def accept_assignment(
+     assignment_id: str,
+     payload: AssignmentNote = AssignmentNote(),
+     company_id: str = Depends(get_company_id),
+@@ -75,7 +75,7 @@ async def accept_assignment(
+ 
+ 
+ @crew_route.post("/assignments/{assignment_id}/decline", status_code=200)
+-async def decline_assignment(
++def decline_assignment(
+     assignment_id: str,
+     payload: AssignmentNote = AssignmentNote(),
+     company_id: str = Depends(get_company_id),
+@@ -93,7 +93,7 @@ async def decline_assignment(
+ 
+ 
+ @crew_route.get("/crew/manifest/{booking_id}", status_code=200)
+-async def get_manifest(
++def get_manifest(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+     crew_member_id: str = Depends(get_crew_member_id),
+diff --git a/routes/customers.py b/routes/customers.py
+index d861e28..500473d 100644
+--- a/routes/customers.py
++++ b/routes/customers.py
+@@ -31,7 +31,7 @@ def _translate(exc):
+ 
+ 
+ @customer_route.get("", status_code=200)
+-async def list_customers(
++def list_customers(
+     search: str = Query(None, description="Matches name, email, phone or company."),
+     status: str = Query(None),
+     limit: int = Query(100, ge=1, le=500),
+@@ -47,7 +47,7 @@ async def list_customers(
+ 
+ 
+ @customer_route.get("/duplicates", status_code=200)
+-async def find_duplicates(
++def find_duplicates(
+     email: str = Query(None),
+     phone: str = Query(None),
+     full_name: str = Query(None),
+@@ -69,7 +69,7 @@ async def find_duplicates(
+ 
+ 
+ @customer_route.get("/{customer_id}", status_code=200)
+-async def get_customer(customer_id: str, company_id: str = Depends(get_company_id)):
++def get_customer(customer_id: str, company_id: str = Depends(get_company_id)):
+     try:
+         return customer_util.get_customer(company_id, customer_id)
+     except NotFound as exc:
+@@ -77,7 +77,7 @@ async def get_customer(customer_id: str, company_id: str = Depends(get_company_i
+ 
+ 
+ @customer_route.post("", status_code=201)
+-async def create_customer(
++def create_customer(
+     payload: CustomerCreate,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -91,7 +91,7 @@ async def create_customer(
+ 
+ 
+ @customer_route.patch("/{customer_id}", status_code=200)
+-async def update_customer(
++def update_customer(
+     customer_id: str,
+     payload: CustomerUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -110,7 +110,7 @@ async def update_customer(
+ 
+ 
+ @customer_route.delete("/{customer_id}", status_code=200)
+-async def delete_customer(
++def delete_customer(
+     customer_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+diff --git a/routes/day_sheet.py b/routes/day_sheet.py
+index 328fbe7..2f12fbb 100644
+--- a/routes/day_sheet.py
++++ b/routes/day_sheet.py
+@@ -19,7 +19,7 @@ day_sheet_route = APIRouter(prefix="/admin", tags=["admin-day-sheet"])
+ 
+ 
+ @day_sheet_route.get("/day-sheet", status_code=200)
+-async def get_day_sheet(
++def get_day_sheet(
+     on_date: date = Query(
+         None, alias="date",
+         description="Local calendar date, YYYY-MM-DD. Defaults to today (UTC).",
+diff --git a/routes/documents.py b/routes/documents.py
+index eed14a8..ee99f77 100644
+--- a/routes/documents.py
++++ b/routes/documents.py
+@@ -258,7 +258,7 @@ def _resolve_sign_token(sign_token):
+ 
+ 
+ @document_route.get("/sign/{sign_token}")
+-async def view_sign_page(sign_token: str):
++def view_sign_page(sign_token: str):
+     """Open a signing link. Read-only — this can never sign a document, no
+     matter how many times it is reloaded; only the POST below does that.
+ 
+@@ -272,7 +272,7 @@ async def view_sign_page(sign_token: str):
+ 
+ 
+ @document_route.post("/sign/{sign_token}")
+-async def submit_sign_page(
++def submit_sign_page(
+     sign_token: str,
+     request: Request,
+     signer_name: str = Form(..., min_length=1, max_length=255),
+@@ -338,7 +338,7 @@ async def submit_sign_page(
+ 
+ 
+ @document_route.get("/bookings/{booking_id}/documents")
+-async def list_booking_documents(
++def list_booking_documents(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+     include_body: bool = Query(False, description="Include the rendered text"),
+@@ -366,7 +366,7 @@ async def list_booking_documents(
+ 
+ 
+ @document_route.post("/documents/{document_id}/sign", status_code=200)
+-async def sign_document(
++def sign_document(
+     document_id: str,
+     payload: DocumentSign,
+     request: Request,
+@@ -405,7 +405,7 @@ async def sign_document(
+ 
+ 
+ @document_route.post("/documents/{document_id}/decline", status_code=200)
+-async def decline_document(
++def decline_document(
+     document_id: str,
+     payload: DocumentDecline,
+     company_id: str = Depends(get_company_id),
+@@ -432,7 +432,7 @@ async def decline_document(
+ 
+ 
+ @admin_document_route.post("/document-templates", status_code=201)
+-async def create_template(
++def create_template(
+     payload: DocumentTemplateCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -466,7 +466,7 @@ async def create_template(
+ 
+ 
+ @admin_document_route.get("/document-templates")
+-async def list_templates(
++def list_templates(
+     company_id: str = Depends(get_company_id),
+     status: Optional[str] = Query(None, description="draft | published | archived"),
+     kind: Optional[str] = Query(None),
+@@ -479,7 +479,7 @@ async def list_templates(
+ 
+ 
+ @admin_document_route.get("/document-templates/{template_id}")
+-async def get_template(
++def get_template(
+     template_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -490,7 +490,7 @@ async def get_template(
+ 
+ 
+ @admin_document_route.patch("/document-templates/{template_id}")
+-async def update_template(
++def update_template(
+     template_id: str,
+     payload: DocumentTemplateUpdate,
+     company_id: str = Depends(get_company_id),
+@@ -512,7 +512,7 @@ async def update_template(
+ 
+ 
+ @admin_document_route.delete("/document-templates/{template_id}", status_code=200)
+-async def delete_document_template(
++def delete_document_template(
+     template_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -532,7 +532,7 @@ async def delete_document_template(
+ @admin_document_route.post(
+     "/catalog/tour-types/{tour_type_id}/documents", status_code=201
+ )
+-async def attach_document(
++def attach_document(
+     tour_type_id: str,
+     payload: TourTypeDocumentCreate,
+     company_id: str = Depends(get_company_id),
+@@ -556,7 +556,7 @@ async def attach_document(
+ 
+ 
+ @admin_document_route.get("/catalog/tour-types/{tour_type_id}/documents")
+-async def list_requirements(
++def list_requirements(
+     tour_type_id: str,
+     company_id: str = Depends(get_company_id),
+     active_only: bool = Query(True),
+@@ -573,7 +573,7 @@ async def list_requirements(
+ @admin_document_route.delete(
+     "/catalog/tour-types/{tour_type_id}/documents/{template_id}", status_code=200
+ )
+-async def detach_document(
++def detach_document(
+     tour_type_id: str,
+     template_id: str,
+     company_id: str = Depends(get_company_id),
+@@ -595,7 +595,7 @@ async def detach_document(
+ 
+ 
+ @admin_document_route.post("/documents/{document_id}/reissue", status_code=200)
+-async def reissue_link(
++def reissue_link(
+     document_id: str,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -618,7 +618,7 @@ async def reissue_link(
+ 
+ 
+ @admin_document_route.post("/documents/{document_id}/void", status_code=200)
+-async def void_document(
++def void_document(
+     document_id: str,
+     payload: DocumentVoid,
+     company_id: str = Depends(get_company_id),
+diff --git a/routes/finance.py b/routes/finance.py
+index 8ea32d8..8458c3d 100644
+--- a/routes/finance.py
++++ b/routes/finance.py
+@@ -101,7 +101,7 @@ def _once(company_id, scope, key, request_payload, response, work):
+ 
+ 
+ @finance_route.get("/payments", status_code=200)
+-async def list_payments(
++def list_payments(
+     status: str = Query(None, description="recorded | voided"),
+     method: str = Query(None, description="card | bank_transfer | cash | other"),
+     booking_id: str = Query(None, description="Accepts the id or the reference."),
+@@ -135,7 +135,7 @@ async def list_payments(
+ 
+ 
+ @finance_route.get("/payments/outstanding", status_code=200)
+-async def outstanding(
++def outstanding(
+     overdue_only: bool = Query(False),
+     limit: int = Query(100, ge=1, le=500),
+     offset: int = Query(0, ge=0),
+@@ -163,7 +163,7 @@ async def outstanding(
+ 
+ 
+ @finance_route.post("/bookings/{booking_id}/payments", status_code=201)
+-async def record_payment(
++def record_payment(
+     booking_id: str,
+     payload: PaymentCreate,
+     response: Response,
+@@ -198,7 +198,7 @@ async def record_payment(
+ 
+ 
+ @finance_route.get("/bookings/{booking_id}/payments", status_code=200)
+-async def payments_for_booking(
++def payments_for_booking(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+@@ -218,7 +218,7 @@ async def payments_for_booking(
+ 
+ 
+ @finance_route.post("/payments/{payment_id}/refund", status_code=201)
+-async def record_refund(
++def record_refund(
+     payment_id: str,
+     payload: RefundCreate,
+     response: Response,
+@@ -249,7 +249,7 @@ async def record_refund(
+ 
+ 
+ @finance_route.post("/payments/{payment_id}/void", status_code=200)
+-async def void_payment(
++def void_payment(
+     payment_id: str,
+     payload: VoidRequest,
+     company_id: str = Depends(get_company_id),
+@@ -273,7 +273,7 @@ async def void_payment(
+ 
+ 
+ @finance_route.post("/refunds/{refund_id}/void", status_code=200)
+-async def void_refund(
++def void_refund(
+     refund_id: str,
+     payload: VoidRequest,
+     company_id: str = Depends(get_company_id),
+@@ -299,7 +299,7 @@ async def void_refund(
+ 
+ 
+ @finance_route.get("/customers/{customer_id}/payments", status_code=200)
+-async def payments_for_customer(
++def payments_for_customer(
+     customer_id: str,
+     limit: int = Query(100, ge=1, le=500),
+     offset: int = Query(0, ge=0),
+diff --git a/routes/quotes.py b/routes/quotes.py
+index 0cdb2b4..7631f2f 100644
+--- a/routes/quotes.py
++++ b/routes/quotes.py
+@@ -47,7 +47,7 @@ def _translate(exc):
+ 
+ 
+ @quote_route.post("", status_code=201)
+-async def create_quote(
++def create_quote(
+     payload: QuoteCreate,
+     company_id: str = Depends(get_company_id),
+     actor_id: str = Depends(get_actor_id),
+@@ -80,7 +80,7 @@ async def create_quote(
+ 
+ 
+ @quote_route.get("")
+-async def list_quotes(
++def list_quotes(
+     company_id: str = Depends(get_company_id),
+     status: Optional[str] = Query(None, description="active | expired | converted"),
+     customer_id: Optional[str] = Query(None),
+@@ -105,7 +105,7 @@ async def list_quotes(
+ 
+ 
+ @quote_route.get("/{quote_id}")
+-async def get_quote(
++def get_quote(
+     quote_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+diff --git a/routes/reports.py b/routes/reports.py
+index e89cb71..9ff6187 100644
+--- a/routes/reports.py
++++ b/routes/reports.py
+@@ -27,7 +27,7 @@ report_route = APIRouter(prefix="/admin/reports", tags=["admin-reports"])
+ 
+ 
+ @report_route.get("/overview", status_code=200)
+-async def overview(
++def overview(
+     period: Period = Query(
+         None, description="Pick one. Ignored when from/to are given.",
+     ),
+@@ -63,7 +63,7 @@ async def overview(
+ 
+ 
+ @report_route.get("/bookings", status_code=200)
+-async def bookings(
++def bookings(
+     group_by: GroupBy = Query(
+         None, description="`month` (the default) or `day`. The Monthly/Daily switch.",
+     ),
+@@ -111,7 +111,7 @@ async def bookings(
+ 
+ 
+ @report_route.get("/sales", status_code=200)
+-async def sales(
++def sales(
+     group_by: GroupBy = Query(
+         None, description="`month` (the default) or `day`. The Monthly/Daily switch.",
+     ),
+@@ -156,7 +156,7 @@ async def sales(
+ 
+ 
+ @report_route.get("/bookings-by-item/columns", status_code=200)
+-async def bookings_by_item_columns(company_id: str = Depends(get_company_id)):
++def bookings_by_item_columns(company_id: str = Depends(get_company_id)):
+     """The tick list for the Booking by Item report.
+ 
+     Every selectable column in render order, each with the heading to put beside
+@@ -173,7 +173,7 @@ async def bookings_by_item_columns(company_id: str = Depends(get_company_id)):
+ 
+ 
+ @report_route.get("/bookings-by-item", status_code=200)
+-async def bookings_by_item(
++def bookings_by_item(
+     group_by: ItemGroupBy = Query(
+         None, description="A date field and a width (`created_month`, "
+                           "`availability_week`, `cancelled_day`…), or "
+@@ -230,7 +230,7 @@ async def bookings_by_item(
+ 
+ 
+ @report_route.get("/sales-by-item/columns", status_code=200)
+-async def sales_by_item_columns(company_id: str = Depends(get_company_id)):
++def sales_by_item_columns(company_id: str = Depends(get_company_id)):
+     """The tick list for Sales by Item — fifteen columns, with their headings.
+ 
+     A different list from the booking report's nine: these are money as the
+@@ -241,7 +241,7 @@ async def sales_by_item_columns(company_id: str = Depends(get_company_id)):
+ 
+ 
+ @report_route.get("/sales-by-item", status_code=200)
+-async def sales_by_item(
++def sales_by_item(
+     group_by: ItemGroupBy = Query(
+         None, description="As for bookings-by-item. Default `created_month`.",
+     ),
+@@ -298,7 +298,7 @@ async def sales_by_item(
+ 
+ 
+ @report_route.get("/bookings-by-user", status_code=200)
+-async def bookings_by_user(
++def bookings_by_user(
+     period: Period = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `last_30_days`.",
+@@ -348,7 +348,7 @@ async def bookings_by_user(
+ 
+ 
+ @report_route.get("/unsigned-documents", status_code=200)
+-async def unsigned_documents(
++def unsigned_documents(
+     period: SimplePeriod = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `all`.",
+@@ -376,7 +376,7 @@ async def unsigned_documents(
+ 
+ 
+ @report_route.get("/underpaid-bookings/columns", status_code=200)
+-async def underpaid_bookings_columns(company_id: str = Depends(get_company_id)):
++def underpaid_bookings_columns(company_id: str = Depends(get_company_id)):
+     """The tick list for Underpaid Bookings.
+ 
+     Three figures — booking total, paid, outstanding — are the report's whole
+@@ -387,7 +387,7 @@ async def underpaid_bookings_columns(company_id: str = Depends(get_company_id)):
+ 
+ 
+ @report_route.get("/underpaid-bookings", status_code=200)
+-async def underpaid_bookings(
++def underpaid_bookings(
+     period: SimplePeriod = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `all`.",
+@@ -430,14 +430,14 @@ async def underpaid_bookings(
+ 
+ 
+ @report_route.get("/cancelled-bookings/columns", status_code=200)
+-async def cancelled_bookings_columns(company_id: str = Depends(get_company_id)):
++def cancelled_bookings_columns(company_id: str = Depends(get_company_id)):
+     """The tick list for Cancelled Bookings — who and what booked is always
+     shown; every fact about the cancellation itself is selectable."""
+     return {"columns": report_util.cancelled_bookings_columns()}
+ 
+ 
+ @report_route.get("/cancelled-bookings", status_code=200)
+-async def cancelled_bookings(
++def cancelled_bookings(
+     period: SimplePeriod = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `all`.",
+@@ -472,7 +472,7 @@ async def cancelled_bookings(
+ 
+ 
+ @report_route.get("/crew-payments", status_code=200)
+-async def crew_payments(
++def crew_payments(
+     period: SimplePeriod = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `all`.",
+@@ -512,7 +512,7 @@ async def crew_payments(
+ 
+ 
+ @report_route.get("/payment-reconciliation", status_code=200)
+-async def payment_reconciliation(
++def payment_reconciliation(
+     period: AccountingPeriod = Query(
+         None, description="Pick one. Ignored when start_date/end_date are "
+                           "given. Default `all`.",
+@@ -546,7 +546,7 @@ async def payment_reconciliation(
+ 
+ 
+ @report_route.get("/payment-reconciliation/{booking_id}", status_code=200)
+-async def payment_reconciliation_booking(
++def payment_reconciliation_booking(
+     booking_id: str,
+     company_id: str = Depends(get_company_id),
+ ):
+diff --git a/utils/db_util.py b/utils/db_util.py
+index f2e5992..50723bc 100644
+--- a/utils/db_util.py
++++ b/utils/db_util.py
+@@ -4,11 +4,20 @@ Adds one thing the read-only helpers elsewhere do not need: a real transaction
+ scope. The hold engine takes ``SELECT ... FOR UPDATE`` and moves capacity
+ counters, and a row lock is only worth anything inside a transaction that is
+ committed or rolled back deliberately.
++
++The scopes borrow an open connection from a small pool and hand it back rather
++than opening one per query. Opening one is several round trips — TCP, the
++tunnel's channel, the MySQL handshake and auth — which measured 1.5–4 s through
++the SSH tunnel against ~0.25 s for the query itself.
+ """
+ 
++import os
++import queue
++import time
+ from contextlib import contextmanager
+ 
+ import pymysql
++from pymysql.constants import SERVER_STATUS
+ from utils.secrets_util import DB_PASSWORD
+ 
+ # Database configuration
+@@ -20,7 +29,19 @@ db_config = {
+     "port": 13306,
+ }
+ 
++# Idle connections kept open. Busier moments open more and close the extras on
++# return, so this bounds what sits idle, not what can run.
++POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "20"))
++
++# A connection idle longer than this is pinged before it is lent: the tunnel or
++# MySQL's wait_timeout may have dropped it meanwhile.
++STALE_AFTER_SECONDS = 60
++
++_idle = queue.LifoQueue(maxsize=POOL_SIZE)
++
++
+ def get_db_connection():
++    """A connection of the caller's own, closed by the caller. The scopes below borrow from the pool instead."""
+     return pymysql.connect(
+         host=db_config["host"],
+         user=db_config["user"],
+@@ -32,15 +53,54 @@ def get_db_connection():
+     )
+ 
+ 
++def _borrow():
++    while True:
++        try:
++            conn, idle_since = _idle.get_nowait()
++        except queue.Empty:
++            return get_db_connection()
++        if not conn.open:
++            continue
++        if time.monotonic() - idle_since < STALE_AFTER_SECONDS:
++            return conn
++        try:
++            conn.ping(reconnect=False)
++            return conn
++        except Exception:
++            _close(conn)
++
++
++def _give_back(conn):
++    """Back to the pool with no transaction open — or closed, if it can't be."""
++    if not conn.open:
++        return
++    try:
++        # A read outside autocommit opens a transaction, and with it a
++        # REPEATABLE READ snapshot. Left open, the next borrower would read that
++        # snapshot instead of the rows as they are now.
++        if conn.server_status & SERVER_STATUS.SERVER_STATUS_IN_TRANS:
++            conn.rollback()
++        _idle.put_nowait((conn, time.monotonic()))
++    except Exception:  # the rollback failed, or the pool is full
++        _close(conn)
++
++
++def _close(conn):
++    try:
++        conn.close()
++    except Exception:
++        pass
++
++
+ @contextmanager
+ def transaction():
+-    """Commit on success, roll back on any exception, always close.
++    """Commit on success, roll back on any exception, always release.
+ 
+     Use this for every write path. The hold create path in particular must run
+     the lock, the predicate re-check and the counter move inside one of these:
+     if they are not in the same transaction, the lock buys nothing.
+     """
+-    conn = get_db_connection()
++    conn = _borrow()
+     cursor = conn.cursor()
+     try:
+         yield cursor
+@@ -49,20 +109,24 @@ def transaction():
+         conn.rollback()
+         raise
+     finally:
+-        cursor.close()
+-        conn.close()
++        try:
++            cursor.close()
++        finally:
++            _give_back(conn)
+ 
+ 
+ @contextmanager
+ def read_cursor():
+-    """Read-only scope. No commit; the connection is returned to the server clean."""
+-    conn = get_db_connection()
++    """Read-only scope. No commit; the connection goes back to the pool clean."""
++    conn = _borrow()
+     cursor = conn.cursor()
+     try:
+         yield cursor
+     finally:
+-        cursor.close()
+-        conn.close()
++        try:
++            cursor.close()
++        finally:
++            _give_back(conn)
+ 
+ 
+ def fetch_one(query, params=None):
