@@ -276,12 +276,13 @@ export function experienceReadiness(x, s) {
   const weather = s.weatherPolicies.some((p) => p.id === x.weatherPolicyId)
   const termsProblem = !cancellation ? 'Choose a cancellation policy.' : !deposit ? 'Choose a deposit policy.' : null
   const described = x.description.trim().length >= 40
+  const photosDescribed = !canStore('photoDetails') || x.media.every((m) => m.alt.trim())
   const checks = [
     {
       id: 'commercial',
       tab: '',
       ok: Boolean(BASIS[/** @type {keyof typeof BASIS} */ (x.basis)] && x.defaultCapacity > 0 && !termsProblem),
-      label: canStore('tourTypePricing') ? 'Pricing basis, capacity and terms' : 'Capacity and terms',
+      label: canStore('tourTypePricing') ? 'Pricing basis, capacity and terms' : canStore('defaultCapacity') ? 'Capacity and terms' : 'Cancellation and deposit terms',
       detail: termsProblem ?? (x.defaultCapacity > 0 ? null : 'Set a default capacity.'),
     },
     {
@@ -303,9 +304,9 @@ export function experienceReadiness(x, s) {
     {
       id: 'media',
       tab: 'experience',
-      ok: x.media.length > 0 && x.media.every((m) => m.alt.trim()),
-      label: 'At least one photo, described',
-      detail: !x.media.length ? 'Add a photo — it leads the experience on the booking site.' : x.media.every((m) => m.alt.trim()) ? null : 'Every photo needs alt text.',
+      ok: x.media.length > 0 && photosDescribed,
+      label: canStore('photoDetails') ? 'At least one photo, described' : 'At least one photo',
+      detail: !x.media.length ? 'Add a photo — it leads the experience on the booking site.' : photosDescribed ? null : 'Every photo needs alt text.',
     },
   ]
   return { checks, ready: checks.every((c) => c.ok), missing: checks.filter((c) => !c.ok).length }

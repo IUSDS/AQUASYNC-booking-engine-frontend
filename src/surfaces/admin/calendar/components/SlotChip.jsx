@@ -1,5 +1,7 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
 import { Icon } from '../../../../ui/Icon'
+import { BookingLink } from '../../../../components/BookingLink'
+import { PartiesDialog } from './PartiesDialog'
 import { TONE_STYLE, describeItem } from '../tones'
 import { cx } from '../../../../lib/cx'
 
@@ -7,7 +9,8 @@ const BASE = 'block w-full rounded-xl px-2.5 py-2 text-left text-[11px] leading-
 
 /**
  * A departure in a week cell: start time, what it is, and its state or seats
- * — the same tones as the timeline, one line each.
+ * — the same tones as the timeline, one line each. A booking opens over the
+ * calendar; a departure opens the slot editor.
  *
  * @param {{
  *   item: import('../../../../domain/calendar').LaneItem,
@@ -15,6 +18,7 @@ const BASE = 'block w-full rounded-xl px-2.5 py-2 text-left text-[11px] leading-
  * }} props
  */
 export function SlotChip({ item, onOpenSlot }) {
+  const [partiesOpen, setPartiesOpen] = useState(false)
   const words = describeItem(item)
   const detail =
     item.kind === 'booking' && item.booking
@@ -38,9 +42,9 @@ export function SlotChip({ item, onOpenSlot }) {
 
   if (item.kind === 'booking' && item.booking) {
     return (
-      <Link to={`/bookings/${item.booking.id}`} aria-label={words.aria} className={className}>
+      <BookingLink bookingId={item.booking.id} aria-label={words.aria} className={className}>
         {body}
-      </Link>
+      </BookingLink>
     )
   }
   const slot = item.slot
@@ -51,10 +55,12 @@ export function SlotChip({ item, onOpenSlot }) {
       </button>
     )
   }
-  const first = item.bookings[0]
   return (
-    <Link to={`/bookings?yacht=${first?.booking.yachtId ?? ''}&from=${first?.date ?? ''}&to=${first?.date ?? ''}`} aria-label={words.aria} className={className}>
-      {body}
-    </Link>
+    <>
+      <button type="button" onClick={() => setPartiesOpen(true)} aria-label={words.aria} className={className}>
+        {body}
+      </button>
+      {partiesOpen && <PartiesDialog item={item} onClose={() => setPartiesOpen(false)} />}
+    </>
   )
 }

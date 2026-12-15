@@ -5,6 +5,7 @@ import { Checkbox, Field, Input, Select } from '../../../../../ui/Field'
 import { Notice } from '../../../../../ui/Notice'
 import { CERTIFICATE_KINDS, certificateLabel } from '../../../../../domain/yachts'
 import { addCertificate, updateCertificate } from '../../../../../api/yachts'
+import { canStore, uploadLimit } from '../../../../../api/source'
 
 /** Kinds the console names; anything else is the operator's own. */
 const OTHER = '__other'
@@ -104,12 +105,16 @@ export function CertificateDialog({ yacht, state: d, onClose, onDone }) {
           </div>
         )}
         <div className="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1">
-          <Field label={chosen === 'insurance' ? 'Policy number' : 'Certificate number'}>
-            <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} />
-          </Field>
-          <Field label="Issued by">
-            <Input value={issuer} onChange={(e) => setIssuer(e.target.value)} maxLength={255} />
-          </Field>
+          {canStore('certificateNumbers') && (
+            <>
+              <Field label={chosen === 'insurance' ? 'Policy number' : 'Certificate number'}>
+                <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} />
+              </Field>
+              <Field label="Issued by">
+                <Input value={issuer} onChange={(e) => setIssuer(e.target.value)} maxLength={255} />
+              </Field>
+            </>
+          )}
           <Field label="Issued on">
             <Input type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
           </Field>
@@ -123,7 +128,7 @@ export function CertificateDialog({ yacht, state: d, onClose, onDone }) {
           <Checkbox label="Mandatory" description="An expired copy blocks publishing." checked={mandatory} onChange={(e) => setMandatory(e.target.checked)} />
         )}
         {d.mode !== 'edit' && (
-          <Field label="Scan" hint="PDF, JPEG or PNG, up to 25 MB. Optional — it can be attached later.">
+          <Field label="Scan" hint={`PDF, JPEG or PNG, up to ${uploadLimit(25)} MB. Optional — it can be attached later.`}>
             <Input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-2" />
           </Field>
         )}

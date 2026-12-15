@@ -25,3 +25,6 @@ dist-ssr
 
 # End-to-end screenshots
 e2e/.shots
+
+# The Vercel CLI's link to the project, and any settings it pulled: secrets
+.vercel

@@ -1,6 +1,7 @@
 import { mergeCrew, tripBuffers } from './experiences'
 import { resolveTerms } from './policy'
 import { formatCalendarDate } from './time'
+import { canStore } from '../api/source'
 
 /**
  * Offering resolution — "Sunset cruise on Serenity", the thing a customer
@@ -44,6 +45,10 @@ export function resolveOffering(s, o, yacht, experience) {
     capped: wanted > ceiling,
     explanation: !ceiling
       ? `${yacht.name} has no insured guest limit yet, so nothing can be sold on it.`
+      : !canStore('defaultCapacity')
+        ? overridden && wanted < ceiling
+          ? `Set on this offering. ${yacht.name} is insured for ${ceiling}.`
+          : `${yacht.name}’s insured limit.`
       : wanted > ceiling
         ? `${overridden ? 'Set to' : `The ${experience.name} default is`} ${wanted}, capped at ${yacht.name}’s insured limit of ${ceiling}.`
         : overridden

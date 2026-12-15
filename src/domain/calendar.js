@@ -1,5 +1,5 @@
 import { bookingView, checkAvailability, isLive, lookup } from './bookings'
-import { MAINTENANCE_KINDS, blockOn, isInFleet, occupiedWindow, statusPhrase, windowLabel } from './yachts'
+import { blockOn, isInFleet, maintenanceLabel, occupiedWindow, statusPhrase, windowLabel } from './yachts'
 import { cutoffLabel, inStartBand, startBandLabel, tripBuffers, tripMinutes, variantFor } from './experiences'
 import { activeHolds, departureCoordinates, departureOn, isOnSlot, outsidePattern, slotCapacity } from './slots'
 import { departureRate } from './rates'
@@ -668,7 +668,7 @@ export function hullDay(s, yacht, date, { experienceId = '' } = {}) {
       ? block.type === 'maintenance'
         ? {
             type: /** @type {const} */ ('maintenance'),
-            label: MAINTENANCE_KINDS[/** @type {keyof typeof MAINTENANCE_KINDS} */ (block.record.kind)] ?? 'Maintenance',
+            label: maintenanceLabel(block.record),
             detail: `${block.record.reason} · ${windowLabel(block.record)}`,
           }
         : { type: /** @type {const} */ ('blackout'), label: block.record.name, detail: `${block.record.reason || 'Closed'} · ${windowLabel(block.record)}` }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { YachtPhoto } from '../../../../components/YachtPhoto'
 import { Icon } from '../../../../ui/Icon'
+import { pushModal } from '../../../../ui/modalStack'
 import { useWorkspace } from '../../../../hooks/useWorkspace'
 import { priceTrip } from '../../../../api/bookings'
 import { itemById } from '../../../../domain/embeds'
@@ -34,7 +35,9 @@ export function BookingPopup({ start, details = true, onClose }) {
 
   useEffect(() => {
     const dialog = ref.current
-    if (dialog && !dialog.open) dialog.showModal()
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    return pushModal(dialog)
   }, [])
 
   const backLabel = back?.kind === 'flow' ? state.bookingFlows.find((f) => f.id === back.flowId)?.name : null

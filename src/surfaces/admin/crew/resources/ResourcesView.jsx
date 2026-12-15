@@ -20,6 +20,7 @@ import { CONNECTED, canStore, loadState } from '../../../../api/source'
 import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { OutOfServiceDialog, ResourceDialog } from './ResourceDialogs'
 import { cx } from '../../../../lib/cx'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * Resources (PRD §11.3 Screen 26): what the company owns that isn't a boat
@@ -79,9 +80,9 @@ export function ResourcesView({ state, perms }) {
             {c.bookingIds.map((id, i) => (
               <span key={id}>
                 {i > 0 && ', '}
-                <Link to={`/bookings/${id}/crew`} className="font-semibold underline-offset-2 hover:underline">
+                <BookingLink bookingId={id} tab="crew" className="font-semibold underline-offset-2 hover:underline">
                   {id}
-                </Link>
+                </BookingLink>
               </span>
             ))}
             . Bring units back into service, hire more, or move a trip — nothing is taken away from a booking on its own.

@@ -38,6 +38,7 @@ import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { crewPermissions } from '../permissions'
 import { CertificateDialog, TimeOffDialog } from './TimeOffDialog'
 import { cx } from '../../../../lib/cx'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * A crew member (PRD §11.3 Screen 24): who they are and how they're
@@ -263,9 +264,9 @@ function CrewMemberEditor({ crewId }) {
                     return (
                       <li key={`${b.id}-${a.id}`} className="flex flex-wrap items-center justify-between gap-3 px-[25px] py-3.5 max-[600px]:px-4">
                         <span className="min-w-0">
-                          <Link to={`/bookings/${b.id}/crew`} className="font-medium hover:text-accent hover:underline">
+                          <BookingLink bookingId={b.id} tab="crew" className="font-medium hover:text-accent hover:underline">
                             {formatCalendarDate(localDate(b.starts_at, b.timezone), 'weekday')} · {formatTime(b.starts_at, b.timezone)}
-                          </Link>
+                          </BookingLink>
                           <span className="block text-xs text-muted">
                             {a.role} · {lookup(state).yachts.get(b.yachtId)?.name} · {b.id} · {b.guests.length} guests
                           </span>
@@ -496,7 +497,8 @@ function CertificatesPanel({ person, today, canEdit, onAdd, onRenew, onRemove, o
                 <span className="min-w-0 flex-1">
                   <span className="font-medium">{label}</span>
                   <span className="block text-xs text-muted">
-                    {c.number || 'No number'} · {c.issuer || 'Issuer not recorded'} · {c.issuedOn ? `issued ${formatCalendarDate(c.issuedOn, 'medium')}` : 'issue date not recorded'}
+                    {canStore('certificateNumbers') && `${c.number || 'No number'} · ${c.issuer || 'Issuer not recorded'} · `}
+                    {c.issuedOn ? `issued ${formatCalendarDate(c.issuedOn, 'medium')}` : 'issue date not recorded'}
                   </span>
                   <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                     {file === undefined ? (

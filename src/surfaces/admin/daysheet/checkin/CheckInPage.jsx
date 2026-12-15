@@ -8,6 +8,7 @@ import { Notice } from '../../../../ui/Notice'
 import { EmptyState } from '../../../../ui/EmptyState'
 import { TextLink } from '../../../../ui/TextLink'
 import { StatusBadge } from '../../../../components/StatusBadge'
+import { BookingLink } from '../../../../components/BookingLink'
 import { useWorkspace } from '../../../../hooks/useWorkspace'
 import { useToast } from '../../../../hooks/useToast'
 import { clockNow } from '../../../../api/store'
@@ -252,7 +253,14 @@ export function CheckInPage() {
                   ))}
                 </ul>
                 {picture.crew.some((c) => c.problem) && (
-                  <Notice tone="warning" className="mt-3" action={perms.office ? <TextLink to={`/bookings/${b.id}/crew`}>Fix the crew</TextLink> : undefined}>
+                  <Notice tone="warning" className="mt-3" action={
+                      perms.office ? (
+                        <BookingLink bookingId={b.id} tab="crew" className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
+                          Fix the crew
+                          <Icon name="arrow" size={14} />
+                        </BookingLink>
+                      ) : undefined
+                    }>
                     The dock can’t assign crew — {perms.office ? 'fix it on the booking' : 'call the office'}. The party can’t board until a confirmed, eligible {picture.crew.find((c) => c.problem)?.role.toLowerCase()} is on it.
                   </Notice>
                 )}

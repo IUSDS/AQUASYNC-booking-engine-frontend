@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import * as api from '../../../api/reports'
 import { lookup } from '../../../domain/bookings'
 import { CANCEL_REASONS, PAYMENT_STAGES, windowFor, windowQuery } from '../../../domain/reports'
@@ -17,8 +16,9 @@ import { ColumnPicker, Pager, Pills, ReportState, ScopeLine, Section, Tiles } fr
 import { usePrimaryExport, usePrimaryReport } from './primaryExport'
 import { useExport } from './exporting'
 import { useReport } from './useReport'
-import { VIEWS, pagingOf, reportQuery, viewOf } from './views'
+import { UNDERPAID_FIXED, VIEWS, pagingOf, reportQuery, viewOf } from './views'
 import { PayoutsView } from './PayoutsView'
+import { BookingLink } from '../../../components/BookingLink'
 
 /** One booking's payment picture, read by id or reference. @param {string} id @param {{ signal?: AbortSignal }} o */
 const readDetail = (id, o) => api.reconciliationDetail(id, o)
@@ -55,9 +55,11 @@ function Reconciliation({ filters, today, reset, update, params, pills }) {
   const asked = (params.get('ucols') ?? '').split(',').filter(Boolean)
   const stage = params.get('stage') && params.get('stage') in PAYMENT_STAGES ? /** @type {string} */ (params.get('stage')) : ''
   const upaging = pagingOf(params, 'u')
-  const owingBase = { ...reportQuery('underpaid-bookings', filters, today, 'currency'), ...(asked.length ? { columns: asked } : {}), ...(stage ? { payment_stage: stage } : {}) }
+  const owingBase = { ...reportQuery('underpaid-bookings', filters, today, 'currency'), ...(asked.length ? { columns: [...asked, ...UNDERPAID_FIXED] } : {}), ...(stage ? { payment_stage: stage } : {}) }
   const owing = useReport(api.underpaid, { ...owingBase, ...upaging.query })
   const owingColumns = useReport(api.underpaidColumns, {})
+  // The stage and the deposit outstanding have columns of their own, so they aren't ticked on and off.
+  const pickable = /** @type {{ value: string, label: string }[]} */ (/** @type {any} */ (owingColumns.data)?.columns ?? []).filter((x) => !UNDERPAID_FIXED.includes(x.value))
   usePrimaryReport('underpaid-bookings', owingBase)
   const [open, setOpen] = useState(/** @type {string | null} */ (null))
 
@@ -168,9 +170,9 @@ function Reconciliation({ filters, today, reset, update, params, pills }) {
               tz={tz}
               stage={stage}
               onStage={(next) => update({ stage: next })}
-              columns={/** @type {any} */ (owingColumns.data)?.columns ?? []}
-              selected={asked.length ? asked : (/** @type {any} */ (owingColumns.data)?.columns ?? []).map((/** @type {{ value: string }} */ x) => x.value)}
-              onColumns={(next) => update({ ucols: next.length === (/** @type {any} */ (owingColumns.data)?.columns?.length ?? 0) ? '' : next.join(',') })}
+              columns={pickable}
+              selected={asked.length ? asked : pickable.map((x) => x.value)}
+              onColumns={(next) => update({ ucols: next.length === pickable.length ? '' : next.join(',') })}
               onOpen={setOpen}
               pager={<Pager label="Underpaid bookings" pagination={data.pagination} shown={data.bookings.length} paging={upaging} onChange={update} />}
             />
@@ -198,13 +200,14 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
   const s = data.summary
   const zone = data.timezone ?? tz
   const labels = Object.fromEntries(columns.map((x) => [x.value, x.label]))
+  const shownCols = /** @type {string[]} */ (data.columns ?? []).filter((x) => !UNDERPAID_FIXED.includes(x))
   const stages = s.by_stage ?? {}
-  const done = s.completed ?? (s.completed_count !== undefined ? { count: s.completed_count, outstanding_cents: s.completed_outstanding_cents } : null)
+  const done = s.completed
   /** @param {any} b @param {string} col */
   const value = (b, col) => {
     const v = b[col]
     if (v === undefined || v === null || v === '') return '—'
-    if (col.endsWith('_cents')) return $(v, b.currency, true)
+    if (col.endsWith('_cents')) return $(v, data.currency, true)
     if (col.endsWith('_at')) return dateOf(v, zone)
     if (col === 'status') return statusWord(v)
     if (col === 'currency') return String(v).toUpperCase()
@@ -212,8 +215,8 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
   }
   const exportIt = () =>
     exporter(api.underpaid, query, fileName('underpaid-bookings', data.from ?? data.start_date, data.to ?? data.end_date), () => [
-      ['Booking', 'Customer', 'Email', 'Yacht', 'Tour', 'Payment stage', 'Booking total', 'Paid', 'Outstanding', 'Deposit outstanding', ...data.columns.map((/** @type {string} */ c) => labels[c] ?? c)],
-      ...data.bookings.map((/** @type {any} */ b) => [b.reference, b.customer_name, b.customer_email ?? '', b.yacht, b.tour_type, PAYMENT_STAGES[/** @type {keyof typeof PAYMENT_STAGES} */ (b.payment_stage)] ?? b.payment_stage ?? '', csv$(b.booking_total_cents), csv$(b.paid_cents), csv$(b.outstanding_cents), csv$(b.deposit_outstanding_cents), ...data.columns.map((/** @type {string} */ c) => (c.endsWith('_cents') ? csv$(b[c]) : (b[c] ?? '')))]),
+      ['Booking', 'Customer', 'Email', 'Yacht', 'Tour', 'Payment stage', 'Booking total', 'Paid', 'Outstanding', 'Deposit outstanding', ...shownCols.map((c) => labels[c] ?? c)],
+      ...data.bookings.map((/** @type {any} */ b) => [b.reference, b.customer_name, b.customer_email ?? '', b.yacht, b.tour_type, PAYMENT_STAGES[/** @type {keyof typeof PAYMENT_STAGES} */ (b.payment_stage)] ?? b.payment_stage ?? '', csv$(b.booking_total_cents), csv$(b.paid_cents), csv$(b.outstanding_cents), csv$(b.deposit_outstanding_cents), ...shownCols.map((c) => (c.endsWith('_cents') ? csv$(b[c]) : (b[c] ?? '')))]),
     ])
   return (
     <Section title="Underpaid bookings" sub="Bookings whose total is more than the ledger shows paid — live ones, and trips completed with a balance — taken in these dates, soonest trip first" onExport={exportIt} bodyClassName="p-0">
@@ -233,7 +236,7 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
             />
           )}
           <p className="text-xs leading-relaxed text-muted">
-            {s.total_deposit_outstanding_cents !== undefined && <>Deposits still to come in: {$(s.total_deposit_outstanding_cents, data.currency, true)}. </>}
+            Deposits still to come in: {$(s.total_deposit_outstanding_cents, data.currency, true)}.{' '}
             {done && Number(done.count) > 0 ? `${count(done.count, 'trip')} already sailed with ${$(done.outstanding_cents, data.currency, true)} still owed.` : 'No completed trip has a balance.'}
           </p>
         </div>
@@ -262,7 +265,7 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
               <Th align="right">Paid</Th>
               <Th align="right">Outstanding</Th>
               <Th align="right">Deposit outstanding</Th>
-              {data.columns.map((/** @type {string} */ c) => (
+              {shownCols.map((c) => (
                 <Th key={c} align={c.endsWith('_cents') || c === 'party_size' ? 'right' : 'left'}>
                   {labels[c] ?? c}
                 </Th>
@@ -285,21 +288,21 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
                 </Td>
                 <Td className="whitespace-nowrap">
                   {b.payment_stage ? <StatusBadge status={PAYMENT_STAGES[/** @type {keyof typeof PAYMENT_STAGES} */ (b.payment_stage)] ?? statusWord(b.payment_stage)} /> : '—'}
-                  {(b.booking_status ?? b.status) === 'completed' && <CellSub>Trip completed</CellSub>}
+                  {b.status === 'completed' && <CellSub>Trip completed</CellSub>}
                 </Td>
                 <Td align="right" className="tabular-nums">
-                  {$(b.booking_total_cents, b.currency, true)}
+                  {$(b.booking_total_cents, data.currency, true)}
                 </Td>
                 <Td align="right" className="tabular-nums">
-                  {$(b.paid_cents, b.currency, true)}
+                  {$(b.paid_cents, data.currency, true)}
                 </Td>
                 <Td align="right" className="font-semibold tabular-nums">
-                  {$(b.outstanding_cents, b.currency, true)}
+                  {$(b.outstanding_cents, data.currency, true)}
                 </Td>
                 <Td align="right" className="tabular-nums">
-                  {b.deposit_outstanding_cents === undefined || b.deposit_outstanding_cents === null ? '—' : $(b.deposit_outstanding_cents, b.currency, true)}
+                  {$(b.deposit_outstanding_cents, data.currency, true)}
                 </Td>
-                {data.columns.map((/** @type {string} */ c) => (
+                {shownCols.map((c) => (
                   <Td key={c} align={c.endsWith('_cents') || c === 'party_size' ? 'right' : 'left'} className="whitespace-nowrap tabular-nums">
                     {value(b, c)}
                   </Td>
@@ -325,9 +328,9 @@ function Underpaid({ data, query, tz, stage, onStage, columns, selected, onColum
                 {$(s.total_outstanding_cents, data.currency, true)}
               </Td>
               <Td align="right" className="font-semibold tabular-nums">
-                {s.total_deposit_outstanding_cents === undefined ? '' : $(s.total_deposit_outstanding_cents, data.currency, true)}
+                {$(s.total_deposit_outstanding_cents, data.currency, true)}
               </Td>
-              <Td colSpan={data.columns.length + 1} />
+              <Td colSpan={shownCols.length + 1} />
             </tr>
           </tbody>
         </Table>
@@ -356,9 +359,9 @@ function BookingDialog({ id, tz, onClose }) {
       footer={
         <>
           {b && (
-            <Link to={`/bookings/${encodeURIComponent(b.reference)}`} className="inline-flex items-center justify-center rounded-btn border border-[#d8e1ee] bg-white/75 px-[18px] py-[11px] text-[13px] font-medium text-ink hover:bg-accent-wash">
+            <BookingLink bookingId={b.reference} className="inline-flex items-center justify-center rounded-btn border border-[#d8e1ee] bg-white/75 px-[18px] py-[11px] text-[13px] font-medium text-ink hover:bg-accent-wash">
               Open the booking
-            </Link>
+            </BookingLink>
           )}
           <Button variant="primary" onClick={onClose}>
             Done

@@ -1,4 +1,4 @@
-import { FAMILIES, PRESET_LABELS, REPORT_DEFAULTS, commonQuery, resolveRange, windowFor, windowQuery } from '../../../domain/reports'
+import { FAMILIES, PAYOUT_STATUSES, PRESET_LABELS, REPORT_DEFAULTS, commonQuery, familyOf, resolveRange, windowFor, windowQuery } from '../../../domain/reports'
 
 /**
  * The report center's map: its tabs, the reports each one offers (`report`
@@ -31,7 +31,7 @@ export const TABS = /** @type {const} */ ([
 
 /**
  * Each tab's reports. `family` is the preset list the filter card offers
- * (the rebuilt reports all speak `report`), `basis` whether it offers "Count
+ * (for a rebuilt report, the one `familyOf` says it takes), `basis` whether it offers "Count
  * bookings by", `filters` whether it offers the common filters (`all`), only
  * a currency once one is chosen (`currency`), or none. A view that shows
  * several reports names the one it saves as.
@@ -41,16 +41,15 @@ export const TABS = /** @type {const} */ ([
 export const VIEWS = {
   '': [{ key: '', label: 'Overview', report: 'overview', family: 'period', basis: true, filters: 'none' }],
   performance: [
-    { key: 'daily-sales', label: 'Daily sales', group: 'sales', report: 'sales', family: 'report', basis: false, filters: 'all' },
-    { key: 'monthly-sales', label: 'Monthly sales', group: 'sales', report: 'sales', family: 'report', basis: false, filters: 'all' },
-    { key: 'sales-item', label: 'Sales by item', group: 'sales', report: 'sales-by-item', family: 'report', basis: true, filters: 'all' },
-    { key: 'sales-user', label: 'Sales by user', group: 'sales', report: 'sales-by-user', family: 'report', basis: false, filters: 'all' },
-    { key: 'daily-bookings', label: 'Daily bookings', group: 'bookings', report: 'bookings', family: 'report', basis: true, filters: 'all' },
-    { key: 'monthly-bookings', label: 'Monthly bookings', group: 'bookings', report: 'bookings', family: 'report', basis: true, filters: 'all' },
-    { key: 'bookings-item', label: 'Bookings by item', group: 'bookings', report: 'bookings-by-item', family: 'report', basis: true, filters: 'all' },
-    { key: 'bookings-user', label: 'Bookings by user', group: 'bookings', report: 'bookings-by-user', family: 'report', basis: false, filters: 'all' },
-    // The old customer report, moved unchanged: it takes none of the new filters.
-    { key: 'bookings-customer', label: 'Bookings by customer', group: 'bookings', report: 'bookings-by-customer', family: 'period', basis: false, filters: 'none' },
+    { key: 'daily-sales', label: 'Daily sales', group: 'sales', report: 'sales', family: 'period', basis: false, filters: 'all' },
+    { key: 'monthly-sales', label: 'Monthly sales', group: 'sales', report: 'sales', family: 'period', basis: false, filters: 'all' },
+    { key: 'sales-item', label: 'Sales by item', group: 'sales', report: 'sales-by-item', family: 'period', basis: true, filters: 'all' },
+    { key: 'sales-user', label: 'Sales by user', group: 'sales', report: 'sales-by-user', family: 'period', basis: false, filters: 'all' },
+    { key: 'daily-bookings', label: 'Daily bookings', group: 'bookings', report: 'bookings', family: 'period', basis: true, filters: 'all' },
+    { key: 'monthly-bookings', label: 'Monthly bookings', group: 'bookings', report: 'bookings', family: 'period', basis: true, filters: 'all' },
+    { key: 'bookings-item', label: 'Bookings by item', group: 'bookings', report: 'bookings-by-item', family: 'period', basis: true, filters: 'all' },
+    { key: 'bookings-user', label: 'Bookings by user', group: 'bookings', report: 'bookings-by-user', family: 'period', basis: false, filters: 'all' },
+    { key: 'bookings-customer', label: 'Bookings by customer', group: 'bookings', report: 'bookings-by-customer', family: 'period', basis: false, filters: 'all' },
   ],
   operations: [
     { key: '', label: 'Readiness & cancellations', report: 'cancelled-bookings', family: 'report', basis: false, filters: 'currency' },
@@ -59,8 +58,8 @@ export const VIEWS = {
     { key: 'resources', label: 'Resource usage', report: 'resource-usage', family: 'report', basis: false, filters: 'all' },
   ],
   customers: [
-    { key: '', label: 'Contacts', report: 'contacts', family: 'report', basis: true, filters: 'all' },
-    { key: 'customer-types', label: 'Customer types', report: 'customer-types', family: 'report', basis: false, filters: 'all' },
+    { key: '', label: 'Contacts', report: 'contacts', family: 'report', basis: false, filters: 'all' },
+    { key: 'customer-types', label: 'Customer types', report: 'customer-types', family: 'period', basis: false, filters: 'all' },
     { key: 'booking-sources', label: 'Booking sources', report: 'booking-sources', family: 'report', basis: false, filters: 'all' },
   ],
   accounting: [
@@ -68,7 +67,7 @@ export const VIEWS = {
     { key: '', label: 'Reconciliation & underpaid', report: 'underpaid-bookings', family: 'accounting', basis: false, filters: 'currency' },
     { key: 'payouts', label: 'Payouts', report: 'payouts', family: 'report', basis: false, filters: 'currency' },
   ],
-  custom: [{ key: '', label: 'Custom report', report: 'bookings-by-item', family: 'report', basis: false, filters: 'all' }],
+  custom: [{ key: '', label: 'Custom report', report: 'bookings-by-item', family: 'period', basis: false, filters: 'all' }],
   saved: [{ key: '', label: 'Saved reports', report: '', family: null, basis: false, filters: 'none' }],
 }
 
@@ -116,7 +115,7 @@ export function filtersOf(params) {
  * @param {'all' | 'currency'} [scope]
  */
 export function reportQuery(report, filters, today, scope = 'all') {
-  const w = windowFor('report', filters, today, REPORT_DEFAULTS[report])
+  const w = windowFor(familyOf(report), filters, today, REPORT_DEFAULTS[report])
   const extra = scope === 'all' ? commonQuery(filters) : filters.currency ? { currency: filters.currency } : {}
   return { ...windowQuery(w), ...extra }
 }
@@ -154,7 +153,10 @@ export function pagingOf(params, prefix = '') {
  * The money columns the cancellations table always shows. They're sent with
  * any column choice, so ticking columns never drops them.
  */
-export const CANCEL_MONEY = ['booking_total_cents', 'paid_cents', 'cancellation_fee_cents', 'refund_due_cents', 'refunded_cents', 'refund_owed_cents', 'retained_cents']
+export const CANCEL_MONEY = ['booking_total_cents', 'paid_cents', 'cancellation_fee_cents', 'refund_due_cents', 'refunded_cents', 'refund_outstanding_cents', 'retained_cents']
+
+/** What the underpaid table always shows beside the money, whatever columns are ticked. Sent the same way. */
+export const UNDERPAID_FIXED = ['payment_stage', 'deposit_outstanding_cents']
 
 /* ---------------------------------------------------------------------------
    Saved reports → the console view that shows them
@@ -185,12 +187,12 @@ const ROUTES = {
   'unsigned-documents': () => ({ tab: 'operations' }),
   'crew-payments': () => ({ tab: 'operations' }),
   'booking-details': (p) => ({ tab: 'operations', key: 'booking-details', basisOn: true, extra: { payments: String(p.include_payments) === 'true' ? '1' : '' } }),
-  crew: (p) => ({ tab: 'operations', key: 'crew', basisOn: true, extra: { alloc: p.allocation === 'full' ? 'full' : '', astatus: str(p.assignment_status), crew: str(p.crew_member_id) } }),
+  crew: (p) => ({ tab: 'operations', key: 'crew', basisOn: true, extra: { astatus: str(p.assignment_status), crew: str(p.crew_member_id) } }),
   'resource-usage': (p) => ({ tab: 'operations', key: 'resources', extra: { resource: str(p.resource_id), rkind: str(p.kind) } }),
-  'underpaid-bookings': (p) => ({ tab: 'accounting', extra: { ucols: list(p.columns).join(','), stage: str(p.payment_stage) } }),
+  'underpaid-bookings': (p) => ({ tab: 'accounting', extra: { ucols: list(p.columns).filter((c) => !UNDERPAID_FIXED.includes(c)).join(','), stage: str(p.payment_stage) } }),
   'payment-reconciliation': () => ({ tab: 'accounting' }),
-  payouts: (p) => ({ tab: 'accounting', key: 'payouts', extra: { provider: str(p.provider), pstatus: p.status === 'voided' ? 'voided' : '', pgroup: p.group_by === 'day' || p.group_by === 'month' ? p.group_by : '' } }),
-  contacts: (p) => ({ tab: 'customers', basisOn: true, extra: { optin: str(p.marketing_opt_in) === 'true' ? 'yes' : str(p.marketing_opt_in) === 'false' ? 'no' : '', country: str(p.country), lang: str(p.language), q: str(p.search) } }),
+  payouts: (p) => ({ tab: 'accounting', key: 'payouts', extra: { provider: str(p.provider), pstatus: str(p.status) in PAYOUT_STATUSES ? str(p.status) : '', pgroup: p.group_by === 'day' || p.group_by === 'month' ? p.group_by : '' } }),
+  contacts: (p) => ({ tab: 'customers', extra: { optin: str(p.marketing_opt_in) === 'true' ? 'yes' : str(p.marketing_opt_in) === 'false' ? 'no' : '', country: str(p.country), lang: str(p.language), q: str(p.search) } }),
   'customer-types': (p) => ({ tab: 'customers', key: 'customer-types', extra: { class: p.classification === 'business_individual' ? 'business_individual' : '' } }),
   'booking-sources': (p) => ({ tab: 'customers', key: 'booking-sources', extra: { sgroup: p.group_by === 'source' || p.group_by === 'widget' ? p.group_by : '', bucket: p.time_bucket === 'day' || p.time_bucket === 'month' ? p.time_bucket : '' } }),
 }
@@ -201,14 +203,14 @@ const ROUTES = {
  * filters and the view's own choices. Null for a report the console doesn't
  * show. A link saved before the service kept reports is its own.
  *
- * @param {{ report?: string, parameters?: Record<string, any>, link?: string }} saved
+ * @param {{ report?: string, params?: Record<string, any>, link?: string }} saved
  * @returns {string | null}
  */
 export function consoleLink(saved) {
   if (saved.link) return saved.link
   const route = ROUTES[saved.report ?? '']
   if (!route) return null
-  const p = saved.parameters ?? {}
+  const p = saved.params ?? {}
   const r = route(p)
   const q = new URLSearchParams()
   if (r.key) q.set('report', r.key)
@@ -233,7 +235,7 @@ export function consoleLink(saved) {
 /**
  * What a saved report is, in words: the view's name and its tab.
  *
- * @param {{ report?: string, parameters?: Record<string, any>, link?: string }} saved
+ * @param {{ report?: string, params?: Record<string, any>, link?: string }} saved
  */
 export function savedViewName(saved) {
   const link = consoleLink(saved)

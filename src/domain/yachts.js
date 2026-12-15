@@ -1,7 +1,7 @@
 import { addMinutes, daysBetween, formatCalendarDate, formatDateRange } from './time'
 import { formatLength } from './units'
 import { categoryName, isTimeZone, otherIds, resolveFleet } from './fleetSetup'
-import { CONNECTED } from '../api/source'
+import { CONNECTED, canStore } from '../api/source'
 
 /**
  * Yacht rules — what a yacht record means, without reference to bookings.
@@ -356,7 +356,8 @@ export function publishReadiness(y, today) {
     return (required && state === 'missing') || (state === 'expired' && (required || current?.mandatory))
   })
   const captains = y.crewRequirements.find((r) => r.role === 'Captain' && !r.aboveGuests)
-  const photosWithoutAlt = y.media.filter((m) => !m.alt.trim()).length
+  const described = canStore('photoDetails')
+  const photosWithoutAlt = described ? y.media.filter((m) => !m.alt.trim()).length : 0
 
   const checks = [
     {
@@ -393,9 +394,11 @@ export function publishReadiness(y, today) {
       id: 'media',
       tab: 'media',
       ok: y.media.length > 0 && y.media.some((m) => m.hero) && photosWithoutAlt === 0,
-      label: 'A hero photo, every photo described',
+      label: described ? 'A hero photo, every photo described' : 'A cover photo',
       detail: !y.media.length
-        ? 'Add at least one photo and mark it as the hero.'
+        ? described
+          ? 'Add at least one photo and mark it as the hero.'
+          : 'Add at least one photo. The first is the cover.'
         : photosWithoutAlt
           ? `${photosWithoutAlt} photo${photosWithoutAlt === 1 ? ' needs' : 's need'} alt text.`
           : !y.media.some((m) => m.hero)
@@ -452,6 +455,15 @@ export const MAINTENANCE_KINDS = {
   survey: 'Survey',
   owner_use: 'Owner use',
 }
+
+/**
+ * What kind of work a window is. The booking service keeps no kind, so a
+ * connected window is maintenance and nothing narrower.
+ *
+ * @param {{ kind: string }} w
+ */
+export const maintenanceLabel = (w) =>
+  (canStore('maintenanceDetails') && MAINTENANCE_KINDS[/** @type {keyof typeof MAINTENANCE_KINDS} */ (w.kind)]) || 'Maintenance'
 
 /**
  * A window's state for display. Only `scheduled`, `completed` and `cancelled`

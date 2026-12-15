@@ -4,8 +4,9 @@ import { Button } from '../../../../ui/Button'
 import { Notice } from '../../../../ui/Notice'
 import { CONNECTED } from '../../../../api/source'
 import { statsFromApi, widgetStats } from '../../../../api/widgets'
-import { formatMoney, money } from '../../../../domain/money'
+import { formatMoney } from '../../../../domain/money'
 import { formatCalendarDate } from '../../../../domain/time'
+import { listJoin } from '../../../../lib/text'
 import { sampleWidgetStats } from '../../../widget/journey/sampleApi'
 
 /**
@@ -32,15 +33,15 @@ export function WidgetStats({ widget }) {
 
   const result = held?.key === key ? held.result : null
   const s = result?.ok ? result.stats : null
-  const count = (/** @type {number | null} */ n) => (n === null ? '—' : n.toLocaleString())
+  const count = (/** @type {number} */ n) => n.toLocaleString()
   const tiles = s
     ? [
         { label: 'Views', value: count(s.views), hint: 'Times the widget was opened' },
-        { label: 'Journeys', value: count(s.journeys), hint: s.journeys === null ? 'Not counted here' : 'Guests who started booking' },
+        { label: 'Journeys', value: count(s.journeys), hint: 'Guests who started booking' },
         { label: 'Quotes', value: count(s.quotes), hint: 'Trips priced' },
         { label: 'Carts', value: count(s.carts), hint: 'Carts started' },
         { label: 'Orders', value: count(s.orders), hint: 'Requests to book' },
-        { label: 'Bookings', value: count(s.bookings), hint: s.bookedCents === null ? 'Made on hold' : `${formatMoney(money(s.bookedCents, s.currency), { cents: s.bookedCents % 100 !== 0 })} booked` },
+        { label: 'Bookings', value: count(s.bookings), hint: s.booked.length ? `${listJoin(s.booked.map((m) => formatMoney(m, { cents: m.amount_cents % 100 !== 0 })))} booked` : 'Made on hold' },
       ]
     : []
 
@@ -48,7 +49,7 @@ export function WidgetStats({ widget }) {
     <Panel className="mb-0">
       <PanelHead
         title="How it’s doing"
-        sub={s?.from && s.to ? `${formatCalendarDate(s.from, 'medium')} – ${formatCalendarDate(s.to, 'medium')}` : 'Since it went live'}
+        sub={s ? `${formatCalendarDate(s.from, 'medium')} – ${formatCalendarDate(s.to, 'medium')}` : 'The last 30 days'}
         action={
           <Button size="small" onClick={() => setRound((n) => n + 1)} disabled={!result}>
             Refresh

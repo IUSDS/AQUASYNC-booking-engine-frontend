@@ -12,6 +12,8 @@ import { openRequest } from '../../../../domain/requests'
 import { CONNECTED, canStore } from '../../../../api/source'
 import { requoteLink } from '../trip'
 import { listJoin } from '../../../../lib/text'
+import { BookingLink } from '../../../../components/BookingLink'
+import { useTabLink } from './record'
 
 /**
  * Whatever blocks this trip, stated once at the top with the action that fixes
@@ -22,6 +24,7 @@ import { listJoin } from '../../../../lib/text'
  */
 export function BookingAlerts({ booking, view, state, perms, open }) {
   const toast = useToast()
+  const tabLink = useTabLink(booking.id)
   const today = state.workspace.today
   const alerts = []
   const days = daysBeforeDeparture(booking, today)
@@ -114,7 +117,7 @@ export function BookingAlerts({ booking, view, state, perms, open }) {
         key="crew"
         tone={days <= 1 ? 'critical' : 'warning'}
         title={roles}
-        action={<Button size="small" as={Link} to={`/bookings/${booking.id}/crew`}>Assign crew</Button>}
+        action={<Button size="small" as={Link} {...tabLink('crew')}>Assign crew</Button>}
       >
         {days === 0 ? 'This trip departs today.' : `This trip departs in ${days} day${days === 1 ? '' : 's'}.`} A trip that needs a captain can’t be checked in until one has accepted.
       </Notice>,
@@ -144,7 +147,7 @@ export function BookingAlerts({ booking, view, state, perms, open }) {
         key="accepted"
         tone="success"
         title={`Booked as ${booking.quote.bookingId}`}
-        action={<Button size="small" as={Link} to={`/bookings/${booking.quote.bookingId}`}>Open {booking.quote.bookingId}</Button>}
+        action={<Button size="small" as={BookingLink} bookingId={booking.quote.bookingId}>Open {booking.quote.bookingId}</Button>}
       >
         The customer accepted this quote. It’s kept as it was priced.
       </Notice>,
@@ -177,7 +180,7 @@ export function BookingAlerts({ booking, view, state, perms, open }) {
       <Notice
         key="superseded"
         title="Replaced by a newer quote"
-        action={<Button size="small" as={Link} to={`/bookings/${booking.quote.supersededBy}`}>Open {booking.quote.supersededBy}</Button>}
+        action={<Button size="small" as={BookingLink} bookingId={booking.quote.supersededBy}>Open {booking.quote.supersededBy}</Button>}
       >
         The customer can no longer accept this version.
       </Notice>,
@@ -189,7 +192,7 @@ export function BookingAlerts({ booking, view, state, perms, open }) {
       <Notice
         key="rebooked"
         title={`Moved to ${booking.rebookedTo}`}
-        action={<Button size="small" as={Link} to={`/bookings/${booking.rebookedTo}`}>Open new booking</Button>}
+        action={<Button size="small" as={BookingLink} bookingId={booking.rebookedTo}>Open new booking</Button>}
       >
         Guests, answers and payments now live on the new booking. This record is kept for the audit trail.
       </Notice>,
@@ -199,7 +202,7 @@ export function BookingAlerts({ booking, view, state, perms, open }) {
   if (booking.rebookedFrom) {
     alerts.push(
       <Notice key="rebookedFrom" tone="success" title={`Rebooked from ${booking.rebookedFrom}`}>
-        The original booking is kept, linked, with its full history. <Link to={`/bookings/${booking.rebookedFrom}`} className="font-semibold underline">View original</Link>
+        The original booking is kept, linked, with its full history. <BookingLink bookingId={booking.rebookedFrom} className="font-semibold underline">View original</BookingLink>
       </Notice>,
     )
   }

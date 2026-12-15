@@ -62,7 +62,7 @@ export const dateOf = (iso, timeZone) => (iso ? formatDate(iso, timeZone, 'mediu
 /** "Nov 13, 2026 · 10:00 AM". @param {string | null | undefined} iso @param {string} timeZone */
 export const dateTimeOf = (iso, timeZone) => (iso ? `${formatDate(iso, timeZone, 'medium')} · ${formatTime(iso, timeZone)}` : '—')
 
-/** The service's statuses — booking, crew assignment, payment, payout — in words the status badge knows. */
+/** The service's statuses — booking, crew assignment, payment — in words the status badge knows. */
 export const STATUS_WORDS = {
   hold: 'Hold',
   confirmed: 'Confirmed',
@@ -75,9 +75,8 @@ export const STATUS_WORDS = {
   declined: 'Declined',
   released: 'Released',
   unpaid: 'Unpaid',
-  partially_paid: 'Part paid',
-  paid: 'Paid in full',
-  overpaid: 'Overpaid',
+  balance_due: 'Balance due',
+  paid_in_full: 'Paid in full',
   pending: 'Awaiting signature',
   pending_deposit: 'Deposit not paid',
   partial_payment: 'Part paid',
@@ -122,69 +121,44 @@ export function localDay(local, iso, tz) {
 export const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`)
 
 /**
- * The first list a report sends under any of the names it might use. Field
- * names the reports document doesn't spell out are read this way.
- *
- * @param {any} data
- * @param {string[]} names
- * @returns {any[]}
- */
-export function listOf(data, names) {
-  for (const n of names) if (Array.isArray(data?.[n])) return data[n]
-  return Array.isArray(data) ? data : []
-}
-
-/**
- * The first of several possible fields that is there.
- *
- * @param {any} row
- * @param {string[]} names
- */
-export function field(row, names) {
-  for (const n of names) if (row?.[n] !== undefined) return row[n]
-  return undefined
-}
-
-/**
  * Whether a refusal is the service asking for a currency: a window holding
- * two is refused (400) until `currency=` names one.
+ * two is refused (400) until `currency=` names one. It has no code of its
+ * own, so it's known by its sentence.
  *
  * @param {import('../../../api/http').HttpFailure | null | undefined} f
  */
-export const needsCurrency = (f) => Boolean(f && f.status === 400 && (/CURRENC/i.test(f.code ?? '') || /currenc/i.test(f.error ?? '')))
+export const needsCurrency = (f) => Boolean(f && f.status === 400 && /more than one currency/i.test(f.error ?? ''))
 
 const COMMON_CURRENCIES = ['usd', 'eur', 'gbp', 'cad', 'aud', 'mxn']
 
 /**
- * The currencies to offer: the ones the refusal names, else the common ones.
+ * The currencies to offer: the ones the refusal names — "… more than one
+ * currency (bsd, usd); …" — else the common ones.
  *
  * @param {import('../../../api/http').HttpFailure} f
  */
 export function currenciesIn(f) {
-  const p = /** @type {Record<string, any>} */ (f.problem ?? {})
-  const named = field(p, ['currencies', 'available_currencies', 'options'])
-  if (Array.isArray(named) && named.length) return named.map((c) => String(c).toLowerCase())
-  const inText = [...new Set((f.error.match(/\b[A-Z]{3}\b/g) ?? []).map((c) => c.toLowerCase()))]
-  return inText.length > 1 ? inText : COMMON_CURRENCIES
+  const named = /\(([a-z]{3}(?:, [a-z]{3})+)\)/i.exec(f.error ?? '')?.[1]
+  return named ? named.toLowerCase().split(', ') : COMMON_CURRENCIES
 }
 
 /**
  * The line under the filters says how cancelled bookings were treated: each
  * report has its rule (`filters.cancelled_rule`), and a status filter
- * overrides it.
+ * overrides it. `filters.status` always lists the statuses counted, so it is
+ * `status_default` that says whether anyone chose them.
  *
  * @param {any} data
  * @param {string} [otherwise] said when the answer doesn't say
  */
 export function cancelledText(data, otherwise = '') {
   const f = data?.filters ?? {}
-  const asked = [f.status ?? []].flat().filter(Boolean)
-  if (asked.length) return `status: ${asked.map((x) => statusWord(x).toLowerCase()).join(', ')}`
+  if (f.status_default === false) return `status: ${[f.status ?? []].flat().map((x) => statusWord(x).toLowerCase()).join(', ')}`
   const rule = String(f.cancelled_rule ?? '')
-  if (/exclu|left|out/.test(rule)) return 'cancelled left out'
-  if (/count/.test(rule)) return 'cancelled counted, earning nothing'
-  if (/inclu/.test(rule)) return 'cancelled included'
-  if (/never/.test(rule)) return 'cancelled never owe'
+  if (/exclude/.test(rule)) return 'cancelled left out'
+  if (/counted/.test(rule)) return 'cancelled counted, earning nothing'
+  if (/every status/.test(rule)) return 'every status'
+  if (/includes/.test(rule)) return 'cancelled included'
   return otherwise
 }
 

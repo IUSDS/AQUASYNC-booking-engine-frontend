@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Panel, PanelHead } from '../../../../ui/Panel'
 import { Button } from '../../../../ui/Button'
 import { Icon } from '../../../../ui/Icon'
@@ -18,6 +17,7 @@ import { deleteRule, setRuleStatus } from '../../../../api/charges'
 import { canStore } from '../../../../api/source'
 import { DiscountDialog } from './DiscountDialog'
 import { CreditDialog, IssueCreditDialog } from './CreditDialogs'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * Discounts & credits (PRD §11.3 Screen 16): promotions with how often
@@ -181,9 +181,9 @@ export function DiscountsCreditsView({ state }) {
                       {c.sourceBookingId ? (
                         <>
                           From{' '}
-                          <Link to={`/bookings/${c.sourceBookingId}`} className="hover:text-accent hover:underline">
+                          <BookingLink bookingId={c.sourceBookingId} className="hover:text-accent hover:underline">
                             {c.sourceBookingId}
-                          </Link>
+                          </BookingLink>
                         </>
                       ) : (
                         c.reason

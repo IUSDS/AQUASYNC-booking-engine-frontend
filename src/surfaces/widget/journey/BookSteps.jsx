@@ -23,11 +23,12 @@ const DAY_KINDS = /** @type {Record<string, 'open' | 'full' | 'closed'>} */ ({ a
 const monthEnd = (month) => addDays(`${addDays(`${month}-28`, 4).slice(0, 7)}-01`, -1)
 
 /**
- * Who's coming, by age — children only where the widget takes them.
+ * Who's coming, by age — children only where the widget takes them. One adult
+ * is enough; `max` is the most the yacht takes.
  *
- * @param {{ party: Party, onChange: (p: Party) => void, min: number, max: number, allowChildren: boolean, childAgeLimit: number | null }} props
+ * @param {{ party: Party, onChange: (p: Party) => void, max: number, allowChildren: boolean, childAgeLimit: number | null, note?: string | null }} props
  */
-export function GuestPicker({ party, onChange, min, max, allowChildren, childAgeLimit }) {
+export function GuestPicker({ party, onChange, max, allowChildren, childAgeLimit, note = null }) {
   const total = party.adults + party.children
   const room = Math.max(0, max - total)
   return (
@@ -36,9 +37,9 @@ export function GuestPicker({ party, onChange, min, max, allowChildren, childAge
       {allowChildren && (
         <Counter label="Children" hint={childAgeLimit !== null ? `${childAgeLimit} and under` : undefined} value={party.children} max={party.children + room} onChange={(n) => onChange({ ...party, children: n })} />
       )}
-      {total < min && (
-        <p className="text-xs text-status-warning-fg">
-          This trip needs at least {min} guests.
+      {note && (
+        <p role="status" className="text-xs text-status-warning-fg">
+          {note}
         </p>
       )}
     </div>
@@ -62,7 +63,16 @@ export function GuestPicker({ party, onChange, min, max, allowChildren, childAge
  */
 export function DateStep({ api, offeringId, party, setParty, allowChildren, childAgeLimit, onBack, onPick }) {
   const size = party.adults + party.children
-  const offering = useRemote(`offering:${offeringId}`, () => api.offering(offeringId))
+  const [note, setNote] = useState(/** @type {string | null} */ (null))
+  // The party comes along from the last yacht looked at. One too big for this yacht would be refused
+  // before its calendar shows, with no way to change it, so it's brought down to what fits — and says so.
+  const offering = useRemote(`offering:${offeringId}`, () => api.offering(offeringId), (r) => {
+    const max = r.ok ? r.data.capacity.max_party_size : size
+    if (size <= max) return
+    const children = Math.min(party.children, max - 1)
+    setParty({ adults: max - children, children })
+    setNote(`This yacht takes up to ${max} guest${max === 1 ? '' : 's'}, so your party of ${size} is now ${max}.`)
+  })
   // The next 30 days first: their first day is "today" where the boat is, and the first open day shows where to start.
   const ahead = useRemote(`ahead:${offeringId}:${size}`, () => api.calendar(offeringId, { partySize: size }))
   const today = ahead.data?.from ?? null
@@ -95,12 +105,13 @@ export function DateStep({ api, offeringId, party, setParty, allowChildren, chil
             party={party}
             onChange={(p) => {
               setParty(p)
+              setNote(null)
               setChosen('')
             }}
-            min={o.capacity.min_party_size}
             max={o.capacity.max_party_size}
             allowChildren={allowChildren}
             childAgeLimit={childAgeLimit}
+            note={note}
           />
           <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
             {o.duration_label} · up to {o.capacity.max_party_size} guests · {o.charter_mode === 'shared' ? 'shared with other guests' : 'the yacht is yours'}
@@ -206,19 +217,28 @@ export function OptionsStep({ api, offeringId, departure, party, setParty, allow
   const [pickupId, setPickupId] = useState(start?.pickupId ?? '')
   const [codeInput, setCodeInput] = useState(start?.code ?? '')
   const [code, setCode] = useState(start?.code ?? '')
-  const options = useRemote(`options:${offeringId}:${departure.departure_id}:${size}`, () => api.bookingOptions(offeringId, { departureId: departure.departure_id, partySize: size }), (r) => {
+  const load = async () => {
+    const r = await api.bookingOptions(offeringId, { departureId: departure.departure_id, partySize: size })
+    // A booking being changed can be for more than the yacht takes now. Asked without the party, the step
+    // still shows, and the price says what to change.
+    return !r.ok && r.problem?.field === 'adults' ? api.bookingOptions(offeringId, { departureId: departure.departure_id }) : r
+  }
+  const options = useRemote(`options:${offeringId}:${departure.departure_id}:${size}`, load, (r) => {
     if (!r.ok) return
     // An extra the operator puts on by default starts chosen — once; the guest's own choices stay.
     const defaults = [...(r.data.add_ons ?? []), ...(r.data.packages ?? [])].filter((/** @type {any} */ a) => a.is_default && a.available !== false)
     setAddOns((current) => ({ ...Object.fromEntries(defaults.filter((/** @type {any} */ a) => !(a.add_on_id in current)).map((/** @type {any} */ a) => [a.add_on_id, a.quantity.default])), ...current }))
   })
 
+  // What comes with the trip is the API's to add, one for each guest where it's per guest. A booking being
+  // changed lists it with the extras, at the old party's number, so it's left out of what's sent back.
+  const included = new Set((options.data?.included ?? []).map((/** @type {any} */ a) => a.add_on_id))
   const body = {
     departure_id: departure.departure_id,
     adults: party.adults,
     children: party.children,
     add_ons: Object.entries(addOns)
-      .filter(([, q]) => q > 0)
+      .filter(([id, q]) => q > 0 && !included.has(id))
       .map(([add_on_id, quantity]) => ({ add_on_id, quantity })),
     ...(pickupId ? { pickup_location_id: pickupId } : {}),
     ...(code ? { discount_code: code } : {}),
@@ -258,7 +278,7 @@ export function OptionsStep({ api, offeringId, departure, party, setParty, allow
             <h2 id="party-heading" className="mb-4 text-[15px] font-semibold">
               Guests
             </h2>
-            <GuestPicker party={party} onChange={setParty} min={o.guests.min_party_size} max={o.guests.max_party_size} allowChildren={allowChildren && o.guests.allow_children} childAgeLimit={o.guests.child_age_limit} />
+            <GuestPicker party={party} onChange={setParty} max={o.guests.max_party_size} allowChildren={allowChildren && o.guests.allow_children} childAgeLimit={o.guests.child_age_limit} />
             {o.departure && !o.departure.bookable && <p className="mt-3 text-[13px] text-status-critical-fg">{o.departure.unavailable_reason?.message}</p>}
           </section>
 

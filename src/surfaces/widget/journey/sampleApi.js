@@ -6,7 +6,7 @@ import { permittedAddons } from '../../../domain/experiences'
 import { paymentSchedule } from '../../../domain/pricing'
 import { describeCancellation, describeDeposit, describeWeather } from '../../../domain/policy'
 import { isRequired, publishedVersion } from '../../../domain/documents'
-import { addDays, localDate, localTime, minutesBetween } from '../../../domain/time'
+import { addDays, localDate, localTime, minutesBetween, zonedInstant } from '../../../domain/time'
 import { PUBLIC_REASONS, brandVars, brandingToApi, categoryKey, categoryLabel, durationLabel } from '../../../domain/widgets'
 import { departuresOn } from '../checkout'
 
@@ -49,30 +49,33 @@ const carts = new Map()
 /** Orders by their access token; a cart keeps its order's reference. @type {Map<string, any>} */
 const orders = new Map()
 let bookingNumber = 7100
-/** Views counted per widget key in this page. @type {Map<string, number>} */
-const views = new Map()
+/** Visits counted per widget key in this page: opened, and started. @type {Map<string, { views: number, journeys: number }>} */
+const visits = new Map()
 
 /**
  * A widget's numbers as the API's stats endpoint gives them, counted from
  * this page's own quotes, carts and orders — the sample workspace keeps
- * nothing else.
+ * nothing else. What was booked is by currency.
  *
  * @param {string} key
  */
 export function sampleWidgetStats(key) {
+  const { today } = getState().workspace
   const placed = [...orders.values()].filter((o) => o.widgetKey === key)
   const bookings = placed.flatMap((o) => o.bookings)
+  /** @type {Record<string, number>} */
+  const booked = {}
+  for (const b of bookings) booked[b.money.currency] = (booked[b.money.currency] ?? 0) + b.money.total_cents
   return {
+    from: addDays(today, -29),
+    to: today,
     totals: {
-      views: views.get(key) ?? 0,
-      // The API counts a journey when a guest starts one; the sample workspace doesn't.
-      journeys: null,
+      ...(visits.get(key) ?? { views: 0, journeys: 0 }),
       quotes: [...quotes.values()].filter((q) => q.widgetKey === key).length,
       carts: [...carts.values()].filter((c) => c.widgetKey === key).length,
       orders: placed.length,
       bookings: bookings.length,
-      booked_cents: bookings.reduce((n, b) => n + b.total_cents, 0),
-      currency: placed[0]?.currency ?? 'usd',
+      booked_cents: booked,
     },
   }
 }
@@ -121,20 +124,32 @@ function startingPrice(o) {
   if (!amount) return null
   const basis = o.experience.basis
   const per = basis === 'per_hour' ? 'hour' : basis?.startsWith('per_person') ? 'person' : 'charter'
-  const party = o.party.min
   return {
     amount_cents: amount.amount_cents,
     currency: amount.currency,
     basis,
     per,
     minimum_cents: null,
-    total_for_party_size: { party_size: party, amount_cents: per === 'person' ? amount.amount_cents * party : amount.amount_cents },
+    total_for_party_size: { party_size: 1, amount_cents: amount.amount_cents },
     includes: 'base_rate',
   }
 }
 
-/** @param {Offering} o */
-const capacityOf = (o) => ({ min_party_size: o.party.min, max_party_size: o.party.max })
+/** The most a booking may be for. The API has no smallest party. @param {Offering} o */
+const capacityOf = (o) => ({ max_party_size: o.party.max })
+
+/**
+ * The party a calendar, a day's departures or the booking options were asked
+ * about, or the API's refusal of one too big. Nobody chosen yet is no party.
+ *
+ * @param {Offering} o
+ * @param {number | undefined} size
+ */
+function partyOf(o, size) {
+  const max = capacityOf(o).max_party_size
+  if (size && size > max) return { failed: invalid('adults', `This experience takes up to ${max} guests; you chose ${size}.`) }
+  return { guests: { adults: size ?? 0, children: 0, party_size: size ?? null }, party: size ?? o.party.min }
+}
 
 /** @param {State} s @param {Widget} w @param {Offering} o */
 function card(s, w, o) {
@@ -187,6 +202,13 @@ function publicReason(code, left) {
   return { code: pub, message: PUBLIC_REASONS[/** @type {keyof typeof PUBLIC_REASONS} */ (pub)] }
 }
 
+/** The boat's own clock, with its offset: `2027-01-23T09:00:00-05:00`. @param {string} date @param {string} time @param {string} tz */
+function localStamp(date, time, tz) {
+  const ahead = Math.round((Date.parse(`${date}T${time}:00Z`) - Date.parse(zonedInstant(date, time, tz))) / 60000)
+  const part = (/** @type {number} */ n) => String(Math.floor(n)).padStart(2, '0')
+  return `${date}T${time}:00${ahead < 0 ? '-' : '+'}${part(Math.abs(ahead) / 60)}:${part(Math.abs(ahead) % 60)}`
+}
+
 /** @param {State} s @param {any} slot */
 function departureOf(s, slot) {
   const start = localTime(slot.starts_at, slot.timezone)
@@ -198,9 +220,9 @@ function departureOf(s, slot) {
     date,
     time: start,
     starts_at: slot.starts_at,
-    starts_at_local: `${date}T${start}:00`,
+    starts_at_local: localStamp(date, start, slot.timezone),
     ends_at: slot.ends_at,
-    ends_at_local: `${localDate(slot.ends_at, slot.timezone)}T${end}:00`,
+    ends_at_local: localStamp(localDate(slot.ends_at, slot.timezone), end, slot.timezone),
     timezone: slot.timezone,
     duration_minutes: minutes,
     duration_label: durationLabel(minutes),
@@ -234,8 +256,8 @@ function defaultQuantity(entry, party) {
   return entry.addon.maxQuantity ? Math.min(q, entry.addon.maxQuantity) : q
 }
 
-/** @param {any} entry @param {number} party @param {boolean | null} available */
-function addOnView(entry, party, available) {
+/** An extra's public terms, as a trip's page lists it. @param {any} entry */
+function publicAddOn(entry) {
   const a = entry.addon
   return {
     add_on_id: a.id,
@@ -245,7 +267,7 @@ function addOnView(entry, party, available) {
     category: a.category || null,
     price_cents: entry.price.amount_cents,
     currency: entry.price.currency,
-    price_basis: a.basis,
+    price_basis: a.basis === 'per_person_min' ? 'per_person_with_minimum' : a.basis,
     taxable: a.taxable,
     min_quantity: a.minQuantity || 1,
     max_quantity: a.maxQuantity ?? null,
@@ -253,6 +275,14 @@ function addOnView(entry, party, available) {
     extends_duration_minutes: a.extendsMinutes ?? 0,
     is_required: entry.required,
     is_default: entry.preselected,
+  }
+}
+
+/** An extra in the booking step: its terms, and how many a guest may choose. @param {any} entry @param {number} party @param {boolean | null} available */
+function addOnView(entry, party, available) {
+  const a = entry.addon
+  return {
+    ...publicAddOn(entry),
     per_guest: PER_HEAD.has(a.basis),
     quantity: { min: Math.max(a.minQuantity || 1, 1), max: a.maxQuantity ?? null, default: defaultQuantity(entry, party) },
     available,
@@ -285,8 +315,8 @@ function priceSelection(s, w, body) {
   if (children < 0) return { failed: invalid('children', 'The number of children cannot be negative.') }
   if (children && !w.settings.allowChildren) return { failed: invalid('children', 'This booking is for adults only.') }
   const party = adults + children
-  const { min_party_size: low, max_party_size: high } = capacityOf(o)
-  if (party < low || party > high) return { failed: invalid('adults', `This experience takes ${low === high ? low : `${low} to ${high}`} guests; you chose ${party}.`) }
+  const tooMany = partyOf(o, party).failed
+  if (tooMany) return { failed: tooMany }
 
   const pickup = body.pickup_location_id ? pickupsFor(s, o).find((p) => p.id === body.pickup_location_id) : null
   if (body.pickup_location_id && !pickup) return { failed: invalid('pickup_location_id', 'That pickup point is not available for this experience.') }
@@ -362,7 +392,7 @@ function priceSelection(s, w, body) {
         name: terms.cancellation.name ?? null,
         summary: describeCancellation(terms.cancellation).join('. ') + '.',
         weather: describeWeather(terms.weather),
-        tiers: terms.cancellation.tiers.map((t) => ({ hours_before_start: t.minHours, refund_percent: t.refundPercent, fee_cents: t.fee?.amount_cents ?? 0 })),
+        tiers: terms.cancellation.tiers.map((t) => ({ days_before_start: t.minHours / 24, refund_percent: String(t.refundPercent), fee_cents: t.fee?.amount_cents ?? 0 })),
       },
     },
   }
@@ -450,8 +480,7 @@ function cartView(s, w, cart, validate = false) {
   const keys = ['base_cents', 'add_ons_cents', 'fees_cents', 'subtotal_cents', 'discounts_cents', 'gratuity_cents', 'taxes_cents', 'total_cents']
   const due = payments.map((/** @type {any} */ p) => p.balance_due_on).filter(Boolean).sort()
   const view = {
-    status: cart.orderRef ? 'ordered' : 'open',
-    ...(cart.orderRef ? { order_reference: cart.orderRef } : {}),
+    status: 'open',
     expires_at: cart.expiresAt,
     max_items: CART_MAX_ITEMS,
     items: entries.map((/** @type {any} */ e) => {
@@ -501,38 +530,52 @@ function cartView(s, w, cart, validate = false) {
   const terms = agreementsFor(s, entries)
   return {
     ...view,
-    items: view.items.map((/** @type {any} */ item) => ({ ...item, agreements: terms.filter((a) => a.items.includes(item.item_id)).map((a) => a.id) })),
-    agreements: terms,
+    items: view.items.map((/** @type {any} */ item) => ({ ...item, agreements: terms.get(item.item_id) ?? [] })),
+    agreements: onceEach(terms),
     validation: { ready: !problems.length, checked_at: nowIso(), problems },
   }
 }
 
 /**
- * The agreements a cart's trips need signed: each experience's required
- * templates at their published version, written out, with the trips each
- * covers. Accepted at checkout, one is signed with the booking; otherwise
- * it waits on the guest's signing link.
+ * The agreements each trip in a cart needs signed: its experience's required
+ * templates at their published version, written out. Accepted at checkout,
+ * one is signed with the booking; otherwise it waits for the guest to sign.
  *
  * @param {State} s
  * @param {any[]} entries
+ * @returns {Map<string, any[]>} By cart item.
  */
 function agreementsFor(s, entries) {
-  /** @type {Map<string, { id: string, title: string, body: string, version: string, items: string[] }>} */
+  return new Map(
+    entries.map((e) => {
+      const x = e.offering?.experience
+      const asked = x ? s.documentTemplates.map((t) => ({ t, v: publishedVersion(t) })).filter(({ t, v }) => v && isRequired(s, x, t)) : []
+      return [
+        e.item.id,
+        asked.map(({ t, v }) => ({
+          template_id: t.id,
+          code: t.id,
+          version: v?.version,
+          name: v?.title,
+          kind: t.kind,
+          required: true,
+          required_before_confirmation: false,
+          text: v?.sections.map((/** @type {{ heading: string, body: string }} */ x2) => `${x2.heading}\n${x2.body}`).join('\n\n'),
+        })),
+      ]
+    }),
+  )
+}
+
+/** Each agreement once for the cart, with the trips it covers and not its wording — what a tick box is for. @param {Map<string, any[]>} terms */
+function onceEach(terms) {
+  /** @type {Map<string, any>} */
   const found = new Map()
-  for (const e of entries) {
-    const x = e.offering?.experience
-    if (!x) continue
-    for (const t of s.documentTemplates) {
-      const v = publishedVersion(t)
-      if (!v || !isRequired(s, x, t)) continue
-      const had = found.get(t.id)
-      found.set(t.id, {
-        id: t.id,
-        title: v.title,
-        body: v.sections.map((/** @type {{ heading: string, body: string }} */ x2) => `${x2.heading}\n${x2.body}`).join('\n\n'),
-        version: v.version,
-        items: [...(had?.items ?? []), e.item.id],
-      })
+  for (const [itemId, list] of terms) {
+    for (const { text, ...a } of list) {
+      void text
+      const had = found.get(a.template_id) ?? { ...a, item_ids: [] }
+      found.set(a.template_id, { ...had, item_ids: [...had.item_ids, itemId] })
     }
   }
   return [...found.values()]
@@ -547,25 +590,20 @@ function orderStatus(bookings) {
 
 /** An order as the API answers it. @param {any} order */
 function orderView(order) {
-  const add = (/** @type {string} */ k) => order.bookings.reduce((/** @type {number} */ n, /** @type {any} */ b) => n + b[k], 0)
-  const pending = [
-    { kind: 'operator_confirmation', message: 'The team checks the yacht and crew for each trip, then confirms it by email.' },
-    ...order.bookings
-      .filter((/** @type {any} */ b) => b.documents.some((/** @type {any} */ d) => d.status !== 'signed'))
-      .map((/** @type {any} */ b) => ({ kind: 'documents', booking_reference: b.reference, documents: b.documents.filter((/** @type {any} */ d) => d.status !== 'signed') })),
-    { kind: 'payment', available: false, amount_cents: add('deposit_due_cents'), message: 'Online payment isn’t available yet.' },
-  ]
+  const add = (/** @type {string} */ k) => order.bookings.reduce((/** @type {number} */ n, /** @type {any} */ b) => n + b.money[k], 0)
+  const money = { total_cents: add('total_cents'), deposit_due_cents: add('deposit_due_cents'), paid_cents: 0, balance_cents: add('total_cents'), currency: order.currency }
   return {
-    order: {
-      reference: order.reference,
-      status: orderStatus(order.bookings),
-      placed_at: order.placedAt,
-      currency: order.currency,
-      customer: { full_name: order.customer.full_name, email: order.customer.email },
-      totals: { total_cents: add('total_cents'), deposit_due_cents: add('deposit_due_cents'), paid_cents: 0 },
-      bookings: order.bookings,
-      pending,
-    },
+    order: { reference: order.reference, status: orderStatus(order.bookings), placed_at: order.placedAt, ...money },
+    customer: { full_name: order.customer.full_name, email: order.customer.email },
+    bookings: order.bookings,
+    payment: { online_payment: false, state: 'unpaid', message: 'Nothing has been charged. The operator will tell you how to pay.' },
+    pending: order.bookings.flatMap((/** @type {any} */ b) => [
+      { type: 'operator_confirmation', booking: b.reference, message: 'Waiting for the operator to confirm this booking.' },
+      ...b.documents
+        .filter((/** @type {any} */ d) => d.status === 'pending')
+        .map((/** @type {any} */ d) => ({ type: 'sign_document', booking: b.reference, name: d.name, required_before_confirmation: d.required_before_confirmation, sign_url: d.sign_url, link_expires_at: null })),
+      ...(b.money.deposit_due_cents > 0 ? [{ type: 'payment', booking: b.reference, amount_cents: b.money.deposit_due_cents, currency: b.money.currency, available: false, message: 'Online payment is not available yet. The operator will tell you how to pay.' }] : []),
+    ]),
   }
 }
 
@@ -592,7 +630,7 @@ function acceptQuote(s, w, quoteId) {
   const q = quotes.get(quoteId)
   if (!q || q.widgetKey !== w.publicKey) return { failed: notFound('Quote') }
   const problems = quoteProblems(s, w, q)
-  if (problems.length) return { failed: refuse(409, 'QUOTE_NOT_VALID', 'This quote can no longer be used.', { problems }) }
+  if (problems.length) return { failed: refuse(409, 'QUOTE_NOT_VALID', problems[0].message, { problems }) }
   return { quote: q }
 }
 
@@ -630,13 +668,15 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
   }
   /** @param {State} s @param {Widget} w @param {string} id */
   const offering = (s, w, id) => scope(s, w).find((o) => o.id === id) ?? null
-  /** @param {string} token @param {boolean} [change] A cart that became an order can be read, never changed. */
-  const openCart = (token, change = false) => {
+  /** @param {string} token */
+  const cartFor = (token) => {
     const cart = carts.get(token)
-    if (!cart || cart.widgetKey !== key) return { failed: refuse(404, 'NOT_FOUND', 'Cart not found.') }
-    if (change && cart.orderRef) return { failed: refuse(409, 'CART_ORDERED', 'This cart has already been booked. Start a new one for another trip.') }
-    if (!cart.orderRef && expired(cart)) return { failed: refuse(410, 'CART_EXPIRED', 'This cart has expired. Start again.') }
-    return { cart }
+    return cart && cart.widgetKey === key ? { cart } : { failed: refuse(404, 'NOT_FOUND', 'Cart not found.') }
+  }
+  /** A cart still being filled in. One that became an order answers as a lapsed one does: only its order can be read. @param {string} token */
+  const openCart = (token) => {
+    const found = cartFor(token)
+    return found.cart && (found.cart.orderRef || expired(found.cart)) ? { failed: refuse(410, 'CART_EXPIRED', 'This cart has expired. Start a new one.') } : found
   }
   /** The order a cart became, with nothing to say who holds its token. @param {any} cart */
   const orderOf = (cart) => [...orders.values()].find((o) => o.reference === cart.orderRef) ?? null
@@ -706,7 +746,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
           ...o.yacht.media.map((m) => ({ ...m, source: 'yacht' })),
         ]
           .filter((m) => photoUrl(m))
-          .map((m, i) => ({ id: m.id, url: photoUrl(m), alt_text: m.alt, caption: m.caption || null, is_hero: i === 0, source: m.source }))
+          .map((m) => ({ id: m.id, url: photoUrl(m), alt_text: m.alt, source: m.source }))
         const spec = o.yacht.specs
         const key2 = categoryKey(o.experience.family)
         return ok({
@@ -742,9 +782,9 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
                 ['cruising_speed_kts', spec.cruiseKnots],
               ]).filter(([, v]) => v),
             ),
-            amenities: o.yacht.amenities.map((a) => ({ name: names.get(a.amenityId)?.name ?? a.amenityId, icon: null, group: names.get(a.amenityId)?.group ?? null, quantity: a.quantity, note: a.note || null })),
+            amenities: o.yacht.amenities.map((a) => ({ name: names.get(a.amenityId)?.name ?? a.amenityId, quantity: a.quantity, note: a.note || null })),
           },
-          add_ons: permittedAddons(s, o.experience).map((e) => addOnView(e, o.party.min, null)),
+          add_ons: permittedAddons(s, o.experience).map(publicAddOn),
         })
       }),
 
@@ -757,7 +797,8 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
         const last = endDate ?? addDays(first, 29)
         if (last < first) return invalid('end_date', 'end_date must not be before start_date.')
         if (addDays(first, 61) < last) return invalid('end_date', 'Ask for at most 62 days at a time.')
-        const party = partySize ?? o.party.min
+        const { guests, party, failed } = partyOf(o, partySize)
+        if (failed) return failed
         const days = []
         for (let d = first; d <= last; d = addDays(d, 1)) {
           const deps = departuresOn(s, { offeringId: o.id, date: d, guests: party }).map((x) => departureView(s, o, x))
@@ -771,22 +812,24 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
             spots_left: Math.max(0, ...(bookable.length ? bookable : deps).map((x) => x.spots_left)),
           })
         }
-        return ok({ offering_id: o.id, timezone: o.yacht.timezone, party_size: party, from: first, to: last, days, bookable_dates: days.filter((d) => d.status === 'available').map((d) => d.date) })
+        return ok({ offering_id: o.id, timezone: o.yacht.timezone, ...guests, from: first, to: last, days, bookable_dates: days.filter((d) => d.status === 'available').map((d) => d.date) })
       }),
 
     departures: (id, { date, partySize }) =>
       run((s, w) => {
         const o = offering(s, w, id)
         if (!o) return notFound('Offering')
-        const party = partySize ?? o.party.min
-        return ok({ offering_id: o.id, date, timezone: o.yacht.timezone, party_size: party, departures: departuresOn(s, { offeringId: o.id, date, guests: party }).map((x) => departureView(s, o, x)) })
+        const { guests, party, failed } = partyOf(o, partySize)
+        if (failed) return failed
+        return ok({ offering_id: o.id, date, timezone: o.yacht.timezone, ...guests, departures: departuresOn(s, { offeringId: o.id, date, guests: party }).map((x) => departureView(s, o, x)) })
       }),
 
     bookingOptions: (id, { departureId, partySize }) =>
       run((s, w) => {
         const o = offering(s, w, id)
         if (!o) return notFound('Offering')
-        const party = partySize ?? o.party.min
+        const { guests, party, failed } = partyOf(o, partySize)
+        if (failed) return failed
         const slot = departureId ? s.slots.find((x) => x.id === departureId && x.offeringId === o.id) : null
         if (departureId && !slot) return notFound('Departure')
         const minutesAhead = slot ? minutesBetween(s.workspace.now, slot.starts_at) : null
@@ -797,7 +840,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
         const optional = offered.filter((e) => !e.required)
         return ok({
           offering_id: o.id,
-          guests: { min_party_size: o.party.min, max_party_size: o.party.max, min_adults: 1, allow_children: w.settings.allowChildren, child_age_limit: w.settings.allowChildren ? w.settings.childAgeLimit : null, party_size: party },
+          guests: { ...capacityOf(o), min_adults: 1, allow_children: w.settings.allowChildren, child_age_limit: w.settings.allowChildren ? w.settings.childAgeLimit : null, ...guests },
           pickup: { meeting_point: meetingPoint(s, o), locations: pickupsFor(s, o) },
           questions: w.settings.bookingQuestions.map((q) => ({ id: q.id, label: q.label, type: q.type, required: q.required, options: q.options, help_text: q.helpText || null })),
           packages: optional.filter((e) => (e.addon.category ?? '').toLowerCase() === 'package').map(view),
@@ -845,7 +888,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     addItem: (token, quoteId) =>
       run((s, w) => {
-        const found = openCart(token, true)
+        const found = openCart(token)
         if (found.failed) return found.failed
         const cart = found.cart
         if (cart.items.some((/** @type {any} */ i) => i.quoteId === quoteId)) return ok(cartView(s, w, cart), 201)
@@ -861,7 +904,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     replaceItem: (token, itemId, quoteId) =>
       run((s, w) => {
-        const found = openCart(token, true)
+        const found = openCart(token)
         if (found.failed) return found.failed
         const cart = found.cart
         const item = cart.items.find((/** @type {any} */ i) => i.id === itemId)
@@ -877,7 +920,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     refreshItem: (token, itemId) =>
       run((s, w) => {
-        const found = openCart(token, true)
+        const found = openCart(token)
         if (found.failed) return found.failed
         const cart = found.cart
         const item = cart.items.find((/** @type {any} */ i) => i.id === itemId)
@@ -894,7 +937,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     removeItem: (token, itemId) =>
       run((s, w) => {
-        const found = openCart(token, true)
+        const found = openCart(token)
         if (found.failed) return found.failed
         const cart = found.cart
         if (!cart.items.some((/** @type {any} */ i) => i.id === itemId)) return notFound('Cart item')
@@ -905,7 +948,7 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     setCustomer: (token, details) =>
       run((s, w) => {
-        const found = openCart(token, true)
+        const found = openCart(token)
         if (found.failed) return found.failed
         const name = details.full_name.split(/\s+/).filter(Boolean).join(' ')
         if (name.length < 2) return invalid('full_name', 'Enter your full name.')
@@ -928,17 +971,19 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
     placeOrder: (token, agreements, idempotencyKey) =>
       run((s, w) => {
         void idempotencyKey
+        const held = cartFor(token)
+        if (held.failed) return held.failed
+        // Asked again — a double click, a retry — it's the first order, without its token.
+        const had = orderOf(held.cart)
+        if (had) return { ...ok(orderView(had)), replayed: true }
         const found = openCart(token)
         if (found.failed) return found.failed
         const cart = found.cart
-        // Asked again — a double click, a retry — it's the first order, without its token.
-        const had = orderOf(cart)
-        if (had) return { ...ok(orderView(had)), replayed: true }
         const checked = cartView(s, w, cart, true)
-        if (!checked.validation.ready) return refuse(409, 'CART_NOT_READY', 'Your cart needs attention before it can be booked.', { problems: checked.validation.problems })
-        const known = new Set(checked.agreements.map((/** @type {any} */ a) => a.id))
-        const unknown = agreements.find((id) => !known.has(id))
-        if (unknown) return invalid('agreements', 'One of those agreements isn’t part of this booking.')
+        if (!checked.validation.ready) return refuse(409, 'CART_NOT_READY', 'Your cart is not ready to book.', { problems: checked.validation.problems })
+        const known = new Set(checked.agreements.map((/** @type {any} */ a) => a.template_id))
+        const unknown = agreements.filter((id) => !known.has(id))
+        if (unknown.length) return invalid('agreements', `These are not part of your booking: ${unknown.join(', ')}.`)
         const accepted = new Set(agreements)
         const placed = nowIso()
         const order = {
@@ -950,15 +995,21 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
           bookings: checked.items.map((/** @type {any} */ item) => ({
             reference: `BK-${++bookingNumber}`,
             status: 'hold',
-            offering: { title: item.offering.title, subtitle: item.offering.subtitle },
-            departure: item.departure,
-            guests: item.guests,
-            total_cents: item.pricing.breakdown.total_cents,
-            deposit_due_cents: item.pricing.payment.deposit_due_now_cents,
-            paid_cents: 0,
-            documents: checked.agreements
-              .filter((/** @type {any} */ a) => a.items.includes(item.item_id))
-              .map((/** @type {any} */ a) => ({ name: a.title, status: accepted.has(a.id) ? 'signed' : 'pending', sign_url: null })),
+            experience: item.offering.title,
+            yacht: item.offering.yacht.name,
+            departs_from: null,
+            pickup: item.pickup ? { name: item.pickup.name, address: item.pickup.address } : null,
+            departure: { starts_at_local: item.departure.starts_at_local, ends_at_local: item.departure.ends_at_local, timezone: item.departure.timezone },
+            guests: item.guests.party_size,
+            money: {
+              currency: item.pricing.currency,
+              total_cents: item.pricing.breakdown.total_cents,
+              deposit_due_cents: item.pricing.payment.deposit_due_now_cents,
+              paid_cents: 0,
+              balance_cents: item.pricing.breakdown.total_cents,
+            },
+            // The sample workspace has no signing page, so nothing here has a link to one.
+            documents: item.agreements.map((/** @type {any} */ a) => ({ template_code: a.code, name: a.name, kind: a.kind, status: accepted.has(a.template_id) ? 'signed' : 'pending', required: a.required, required_before_confirmation: a.required_before_confirmation, signed_at: accepted.has(a.template_id) ? placed : null, sign_url: null, link_expires_at: null })),
           })),
         }
         const orderToken = `ord_${randomId().replace(/-/g, '')}`
@@ -969,24 +1020,25 @@ export function sampleWidgetApi(key, { drafts = false } = {}) {
 
     cartOrder: (token) =>
       run(() => {
-        const found = openCart(token)
+        const found = cartFor(token)
         if (found.failed) return found.failed
         const had = orderOf(found.cart)
-        return had ? ok(orderView(had)) : notFound('Order')
+        return had ? ok(orderView(had)) : refuse(404, 'ORDER_NOT_FOUND', 'No order has been placed for this cart.')
       }),
 
     myOrder: (orderToken) =>
       run(() => {
-        if (!orderToken) return refuse(401, 'ORDER_TOKEN_REQUIRED', 'Open the link we sent you to see this order.')
+        if (!orderToken) return refuse(401, 'ORDER_TOKEN_REQUIRED', 'Send the order’s token in the X-Order-Token header.')
         const had = orders.get(orderToken)
-        return had ? ok(orderView(had)) : refuse(401, 'ORDER_TOKEN_INVALID', 'This link doesn’t open an order. Ask for a new one.')
+        return had ? ok(orderView(had)) : refuse(404, 'ORDER_NOT_FOUND', 'Order not found.')
       }),
 
     accessLink: () => run(() => ok({ message: 'If those details match a booking, we have emailed you a link.' }, 202)),
 
     event: (type) =>
       run(() => {
-        if (type === 'view') views.set(key, (views.get(key) ?? 0) + 1)
+        const had = visits.get(key) ?? { views: 0, journeys: 0 }
+        visits.set(key, type === 'view' ? { ...had, views: had.views + 1 } : { ...had, journeys: had.journeys + 1 })
         return ok(null, 204)
       }),
   })

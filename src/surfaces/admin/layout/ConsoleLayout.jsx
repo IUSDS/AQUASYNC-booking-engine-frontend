@@ -16,6 +16,8 @@ import { settleRefunds } from '../../../api/gateway'
 import { issueCertificates } from '../../../api/certificates'
 import { COMPANY_ID, CONNECTED, LIVE_MODULES, loadConnected, screenModules } from '../../../api/source'
 import { listJoin } from '../../../lib/text'
+import { QUICK_VIEW, QUICK_VIEW_TAB } from '../../../hooks/useBookingQuickView'
+import { BookingQuickView } from '../bookings/BookingQuickView'
 
 /** How often lapsed checkout holds are released — well inside a minute, so the calendar is never visibly behind. */
 const HOLD_SWEEP_MS = 15000
@@ -47,7 +49,9 @@ export function ConsoleLayout() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [appsOpen, setAppsOpen] = useState(false)
   const { session } = useWorkspace()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const params = new URLSearchParams(search)
+  const quickView = params.get(QUICK_VIEW)
 
   useEffect(() => {
     const sweep = () => sweepHolds(clockNow())
@@ -68,9 +72,11 @@ export function ConsoleLayout() {
     return () => clearInterval(timer)
   }, [])
 
+  // A booking opened over the page needs what the booking's own page needs, as soon as the screen does.
+  const quickViewOpen = Boolean(quickView)
   useEffect(() => {
-    if (CONNECTED) loadConnected(screenModules(pathname))
-  }, [pathname])
+    if (CONNECTED) loadConnected([...screenModules(pathname), ...(quickViewOpen ? screenModules('/bookings/quick-view') : [])])
+  }, [pathname, quickViewOpen])
 
   // Signed out: the console isn't there to see.
   if (session.signedIn === false) return <Navigate to="/login" replace />
@@ -97,6 +103,9 @@ export function ConsoleLayout() {
 
         <ConsoleFooter note={CONNECTED ? `Connected to the booking service as ${COMPANY_ID} · Live: ${listJoin(Object.values(LIVE_MODULES).map((m) => m.toLowerCase()))} · Other sections start empty and aren’t saved yet` : undefined} />
       </div>
+
+      {/* A booking opened over whatever page is showing — see hooks/useBookingQuickView.js. */}
+      {quickView && <BookingQuickView bookingId={quickView} tab={params.get(QUICK_VIEW_TAB) ?? ''} />}
 
       <SectionMenu open={menuOpen} onClose={() => setMenuOpen(false)} role={session.role} />
       <ProfileMenu open={profileOpen} onClose={() => setProfileOpen(false)} />

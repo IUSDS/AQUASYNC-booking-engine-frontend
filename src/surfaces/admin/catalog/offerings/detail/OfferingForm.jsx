@@ -100,8 +100,8 @@ export function OfferingForm({ state, offering: o, draft: d, setDraft, canEdit }
         <Resolution
           steps={[
             { label: 'This offering', value: d.capacityOverride.trim() ? d.capacityOverride : '—', active: Boolean(d.capacityOverride.trim()) },
-            { label: `${x.name} default`, value: String(x.defaultCapacity), active: !d.capacityOverride.trim() },
-            { label: `${yacht.name}’s insured limit`, value: String(ceiling), active: false, ceiling: true },
+            ...(canStore('defaultCapacity') ? [{ label: `${x.name} default`, value: String(x.defaultCapacity), active: !d.capacityOverride.trim() }] : []),
+            { label: `${yacht.name}’s insured limit`, value: String(ceiling), active: !canStore('defaultCapacity') && !d.capacityOverride.trim(), ceiling: true },
           ]}
           result={`${capacity} guest${capacity === 1 ? '' : 's'}${x.mode === 'shared' ? ' per departure, across every party' : ''}`}
         />

@@ -7,7 +7,7 @@ what each action leaves behind — badges, toasts, audit lines, prices.
 ```sh
 npm run dev:sample -- --port 5199   # in one terminal
 npm run e2e                         # all suites
-npm run e2e -- pricing       # just one (bookings, fleet, fleetsetup, fleetgaps, yachts, catalog, tourtypes, calendar, pricing, charges, crew, daysheet, customers, payments, documents, integrations, reports, settings, crewapp, portal, widget, online, login, regress)
+npm run e2e -- pricing       # just one (bookings, fleet, fleetsetup, fleetgaps, yachts, catalog, tourtypes, calendar, quickview, pricing, charges, crew, daysheet, customers, payments, documents, integrations, reports, settings, crewapp, portal, widget, online, login, regress)
 ```
 
 They drive the sample workspace, so the server runs in `sample` mode: it

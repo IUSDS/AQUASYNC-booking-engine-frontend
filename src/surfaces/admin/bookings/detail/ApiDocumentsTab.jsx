@@ -109,7 +109,7 @@ export function ApiDocumentsTab({ booking, perms }) {
                     {d.signedAt ? (
                       <>
                         {d.signedBy} · {formatDateTime(d.signedAt, tz, 'medium')}
-                        <CellSub>{d.signedVia === 'dock' ? 'Signed in front of staff' : 'Signed from the link'}</CellSub>
+                        <CellSub>{SIGNED_VIA[/** @type {keyof typeof SIGNED_VIA} */ (d.signedVia)] ?? ''}</CellSub>
                       </>
                     ) : d.status === 'declined' && d.api?.declinedAt ? (
                       `Declined ${formatDateTime(d.api.declinedAt, tz, 'medium')}`

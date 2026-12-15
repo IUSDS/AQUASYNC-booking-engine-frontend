@@ -10,7 +10,7 @@ import { Modal } from '../../../ui/Modal'
 import { Panel, PanelHead } from '../../../ui/Panel'
 import { Table, Td, Th, CellSub } from '../../../ui/Table'
 import { formatCalendarDate } from '../../../domain/time'
-import { listOf, rangeText } from './format'
+import { rangeText } from './format'
 import { ReportState } from './parts'
 import { useReport } from './useReport'
 import { consoleLink, savedViewName } from './views'
@@ -29,7 +29,7 @@ export function SavedTab() {
   const report = useReport(api.savedReports, {})
   return (
     <ReportState report={report} label="Saved reports">
-      {(data) => <SavedList list={listOf(data, ['saved_reports', 'reports', 'items', 'saved', 'results'])} retry={report.retry} />}
+      {(data) => <SavedList list={/** @type {any} */ (data).saved_reports ?? []} retry={report.retry} />}
     </ReportState>
   )
 }
@@ -79,7 +79,7 @@ function SavedList({ list, retry }) {
                     )}
                     <CellSub>{what.tab ? `${what.view} · ${what.tab}` : `${what.view} — not shown in the console yet`}</CellSub>
                   </Td>
-                  <Td>{v.link ? 'As saved' : datesText(v.parameters ?? {})}</Td>
+                  <Td>{v.link ? 'As saved' : datesText(v.params ?? {})}</Td>
                   <Td>{/^\d{4}-\d{2}-\d{2}/.test(at) ? formatCalendarDate(at.slice(0, 10), 'medium') : '—'}</Td>
                   <Td align="right">
                     <div className="flex justify-end gap-2">

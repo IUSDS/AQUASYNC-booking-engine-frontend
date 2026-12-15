@@ -6,7 +6,7 @@ import { bookingsInRange } from '../domain/fleet'
 import { MAINTENANCE_KINDS, windowLabel } from '../domain/yachts'
 import { addDays, addMinutes, apiInstant, formatCalendarDate, localDate, zonedInstant } from '../domain/time'
 import { del, get, patch, post } from './http'
-import { CONNECTED, whenLoaded } from './source'
+import { CONNECTED, canStore, whenLoaded } from './source'
 import { deleteRefusal, isGone } from './refusals'
 
 /**
@@ -23,9 +23,11 @@ import { deleteRefusal, isGone } from './refusals'
  *
  * Connected (api/source.js), windows, blackouts and the service log are the
  * Booking Engine's. It blocks the departures they cover and leaves every
- * booking as it is; it keeps a window's start and kind as made, has no
- * vendor on a window, keeps one reason on a blackout and forgets a lifted
- * one.
+ * booking as it is. Since December 2026 a maintenance window there is a
+ * blackout of kind `maintenance`: it always blocks, has no status, vendor or
+ * kind of work, and is gone once it's called off. A service-log entry that
+ * names one is what signs it off. A blackout keeps one reason, and a lifted
+ * one is forgotten.
  *
  * @typedef {import('./store').WorkspaceState} State
  * @typedef {import('./audit').Result} Result
@@ -80,26 +82,26 @@ const span = (from, to, tz) => ({ starts_at: zonedInstant(from, '00:00', tz), en
 /** The local days an API window covers. @param {any} r @param {string} tz */
 const days = (r, tz) => ({ from: localDate(utc(r.starts_at), tz), to: localDate(addMinutes(utc(r.ends_at), -1), tz) })
 
-const API_STATUS = { planned: 'scheduled', in_progress: 'scheduled', complete: 'completed', cancelled: 'cancelled' }
-
-/** @param {State} s @param {any} w */
-function windowFromApi(s, w) {
-  const tz = zoneOf(s, w.yacht_id)
-  const covered = days(w, tz)
+/**
+ * A maintenance blackout as a window. The API keeps no status on one: a
+ * service-log entry that names it signed it off, on the day the work was done.
+ *
+ * @param {State} s @param {any} w @param {{ windowId: string | null, date: string }[]} log
+ */
+function windowFromApi(s, w, log) {
+  const signedOff = log.find((l) => l.windowId === w.id)
   return {
     id: w.id,
     yachtId: w.yacht_id,
-    kind: /** @type {keyof typeof MAINTENANCE_KINDS} */ (w.kind in MAINTENANCE_KINDS ? w.kind : 'scheduled'),
-    ...covered,
-    // The API keeps no sign-off date: the day its log says the work was done, else its last day.
-    completedOn: w.status === 'complete' ? covered.to : undefined,
+    kind: /** @type {keyof typeof MAINTENANCE_KINDS} */ ('scheduled'),
+    ...days(w, zoneOf(s, w.yacht_id)),
+    completedOn: signedOff?.date,
     reason: w.reason ?? '',
     vendor: '',
-    blocksBookings: w.blocks_bookings !== false,
-    status: API_STATUS[/** @type {keyof typeof API_STATUS} */ (w.status)] ?? 'scheduled',
+    blocksBookings: true,
+    status: signedOff ? 'completed' : 'scheduled',
     createdAt: '',
     createdBy: '',
-    api: { status: w.status, kind: w.kind },
   }
 }
 
@@ -107,7 +109,7 @@ function windowFromApi(s, w) {
 function blackoutFromApi(s, b) {
   return {
     id: b.id,
-    name: b.reason || 'Blackout',
+    name: b.reason || (b.kind === 'owner_use' ? 'Owner use' : 'Blackout'),
     reason: b.reason ?? '',
     ...days(b, zoneOf(s, b.yacht_id)),
     yachtIds: b.yacht_id ? [b.yacht_id] : s.yachts.map((y) => y.id),
@@ -156,25 +158,22 @@ export async function loadMaintenance() {
   const today = getState().workspace.today
   const window = { from: `${addDays(today, -400)}T00:00:00Z`, to: `${addDays(today, 800)}T00:00:00Z` }
   const yachts = getState().yachts.map((y) => y.id)
-  const [windows, blackouts, ...logs] = await Promise.all([
-    get('/v2/admin/maintenance-windows', { query: window }),
+  const [closures, ...logs] = await Promise.all([
     get('/v2/admin/blackouts', { query: window }),
     ...yachts.map((id) => get(`/v2/admin/yachts/${id}/maintenance-logs`)),
   ])
-  const bad = [windows, blackouts, ...logs].find((r) => !r.ok)
+  const bad = [closures, ...logs].find((r) => !r.ok)
   if (bad && !bad.ok) return setSync('error', bad.error)
-  if (!Array.isArray(windows.ok && windows.data) || !Array.isArray(blackouts.ok && blackouts.data)) {
+  if (!closures.ok || !Array.isArray(closures.data)) {
     return setSync('error', 'The booking service sent maintenance in a shape this console doesn’t read.')
   }
+  /** @type {any[]} */
+  const rows = closures.data
   const serviceLog = logs.flatMap((r, i) => (r.ok && Array.isArray(r.data?.maintenance_logs) ? r.data.maintenance_logs.map((/** @type {any} */ l) => logFromApi(l, yachts[i])) : []))
   commit((s) => ({
     ...s,
-    maintenance: /** @type {any[]} */ (windows.ok ? windows.data : []).map((w) => {
-      const record = windowFromApi(s, w)
-      const logged = serviceLog.find((l) => l.windowId === w.id)
-      return logged && record.completedOn ? { ...record, completedOn: logged.date } : record
-    }),
-    blackouts: /** @type {any[]} */ (blackouts.ok ? blackouts.data : []).map((b) => blackoutFromApi(s, b)),
+    maintenance: rows.filter((r) => r.kind === 'maintenance').map((w) => windowFromApi(s, w, serviceLog)),
+    blackouts: rows.filter((r) => r.kind !== 'maintenance').map((b) => blackoutFromApi(s, b)),
     serviceLog,
     sync: { ...s.sync, maintenance: { status: 'ready', error: null } },
   }))
@@ -228,15 +227,14 @@ export async function scheduleMaintenance(input) {
   if (!y) return fail('Choose a yacht.')
 
   if (CONNECTED) {
-    const created = await post('/v2/admin/maintenance-windows', {
+    const created = await post('/v2/admin/blackouts', {
       yacht_id: y.id,
       ...span(input.from, input.to, y.timezone),
-      kind: input.kind,
+      kind: 'maintenance',
       reason: input.reason.trim(),
-      blocks_bookings: input.blocksBookings,
     })
     if (!created.ok) return created
-    const record = { id: created.data.id, ...input, reason: input.reason.trim(), vendor: '', status: 'scheduled', createdAt: '', createdBy: '', api: { status: 'planned', kind: input.kind } }
+    const record = { id: created.data.id, ...input, kind: /** @type {const} */ ('scheduled'), reason: input.reason.trim(), vendor: '', blocksBookings: true, status: 'scheduled', createdAt: '', createdBy: '' }
     commit((st) => ({ ...st, maintenance: [...st.maintenance, record] }))
     await refreshCalendar()
     return { ok: true, id: record.id, warning: blockMessage(created.data) }
@@ -277,8 +275,7 @@ export async function scheduleMaintenance(input) {
  * are flagged; bookings they no longer reach keep their flag, and their detail
  * page offers to close it now the cause has gone.
  *
- * Connected, its first day and its kind stay as made; its last day, reason
- * and whether it blocks bookings can change.
+ * Connected, its days and its reason can change; it always blocks bookings.
  *
  * @param {string} id
  * @param {WindowInput} input
@@ -295,17 +292,16 @@ export async function updateMaintenance(id, input) {
   const next = { ...w, ...input, yachtId: w.yachtId, reason: input.reason.trim(), vendor: input.vendor.trim() }
 
   if (CONNECTED) {
-    if (input.from !== w.from) return fail('The booking service can’t move a window’s first day. Cancel this one and schedule another.')
-    if (input.kind !== w.kind) return fail('The booking service keeps a window’s kind as made. Cancel this one and schedule another.')
+    const times = span(input.from, input.to, zoneOf(s, w.yachtId))
     /** @type {Record<string, unknown>} */
     const body = {}
-    if (input.to !== w.to) body.ends_at = span(input.from, input.to, zoneOf(s, w.yachtId)).ends_at
+    if (input.from !== w.from) body.starts_at = times.starts_at
+    if (input.to !== w.to) body.ends_at = times.ends_at
     if (next.reason !== w.reason) body.reason = next.reason
-    if (input.blocksBookings !== w.blocksBookings) body.blocks_bookings = input.blocksBookings
     if (!Object.keys(body).length) return { ok: true }
-    const saved = await patch(`/v2/admin/maintenance-windows/${id}`, body)
+    const saved = await patch(`/v2/admin/blackouts/${id}`, body)
     if (!saved.ok) return saved
-    commit((st) => ({ ...st, maintenance: st.maintenance.map((m) => (m.id === id ? { ...next, vendor: '' } : m)) }))
+    commit((st) => ({ ...st, maintenance: st.maintenance.map((m) => (m.id === id ? { ...next, kind: w.kind, vendor: '', blocksBookings: true } : m)) }))
     await refreshCalendar()
     return { ok: true, warning: blockMessage(saved.data) }
   }
@@ -339,8 +335,10 @@ export async function updateMaintenance(id, input) {
  *   completedOn: string, work: string, vendor: string, cost_cents: number | null,
  *   engineHours: number | null, nextServiceDue: string, returnToService: boolean,
  * }} input
- * Connected, the log entry is written first, then the window is marked
- * complete.
+ * Connected, the log entry that names the window is what signs it off. Work
+ * that finished early then frees the days left: the window is cut short to
+ * the sign-off day — to this moment, when that's today — so the yacht can be
+ * sold again.
  *
  * @returns {Promise<SaveResult>}
  */
@@ -359,12 +357,14 @@ export async function completeMaintenance(id, input) {
   if (CONNECTED) {
     const logged = await post(`/v2/admin/yachts/${w.yachtId}/maintenance-logs`, logToApi({ ...input, date: input.completedOn }, id))
     if (!logged.ok) return logged
-    commit((st) => ({ ...st, serviceLog: [...st.serviceLog, logFromApi(logged.data, w.yachtId)] }))
-    const saved = await patch(`/v2/admin/maintenance-windows/${id}`, { status: 'complete' })
-    if (!saved.ok) return { ok: false, error: `${saved.error} The work was logged, but the window is still open.` }
-    commit((st) => ({ ...st, maintenance: st.maintenance.map((m) => (m.id === id ? { ...m, status: 'completed', completedOn: input.completedOn, api: { status: 'complete', kind: w.kind } } : m)) }))
+    commit((st) => ({
+      ...st,
+      serviceLog: [...st.serviceLog, logFromApi(logged.data, w.yachtId)],
+      maintenance: st.maintenance.map((m) => (m.id === id ? { ...m, status: 'completed', completedOn: input.completedOn } : m)),
+    }))
+    const freed = await releaseEarly(s, w, input.completedOn)
     await refreshCalendar()
-    return { ok: true }
+    return freed.ok ? { ok: true } : { ok: true, warning: `The work is logged, but the days left are still blocked: ${freed.error}` }
   }
 
   const y = lookup(s).yachts.get(w.yachtId)
@@ -404,7 +404,37 @@ export async function completeMaintenance(id, input) {
 }
 
 /**
- * Call a window off. It stays on record with the reason.
+ * Signed off before its last day, connected: free the days left. Nothing to do
+ * when the window had run its course. The end moves to the close of the
+ * sign-off day, or to now when that's today. Work signed off before the window
+ * even began takes the whole block away — there is no day of it left to keep.
+ *
+ * @param {State} s
+ * @param {State['maintenance'][number]} w
+ * @param {string} completedOn
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+async function releaseEarly(s, w, completedOn) {
+  const tz = zoneOf(s, w.yachtId)
+  const planned = span(w.from, w.to, tz)
+  const closing = completedOn >= s.workspace.today ? clockNow() : span(completedOn, completedOn, tz).ends_at
+  if (Date.parse(closing) >= Date.parse(planned.ends_at)) return { ok: true }
+  if (Date.parse(closing) <= Date.parse(planned.starts_at)) {
+    const gone = await del(`/v2/admin/blackouts/${w.id}`)
+    if (!isGone(gone)) return /** @type {any} */ (gone)
+    commit((st) => ({ ...st, maintenance: st.maintenance.filter((m) => m.id !== w.id) }))
+    return { ok: true }
+  }
+  const saved = await patch(`/v2/admin/blackouts/${w.id}`, { ends_at: closing })
+  if (!saved.ok) return saved
+  const to = localDate(addMinutes(closing, -1), tz)
+  commit((st) => ({ ...st, maintenance: st.maintenance.map((m) => (m.id === w.id ? { ...m, to } : m)) }))
+  return { ok: true }
+}
+
+/**
+ * Call a window off. It stays on record with the reason — except connected,
+ * where the booking service deletes it.
  *
  * @param {string} id
  * @param {{ reason: string }} input
@@ -416,9 +446,9 @@ export async function cancelMaintenance(id, { reason }) {
   if (!w) return fail('This window no longer exists.')
   if (w.status !== 'scheduled') return fail('This window is already closed.')
   if (CONNECTED) {
-    const saved = await patch(`/v2/admin/maintenance-windows/${id}`, { status: 'cancelled' })
-    if (!saved.ok) return saved
-    commit((st) => ({ ...st, maintenance: st.maintenance.map((m) => (m.id === id ? { ...m, status: 'cancelled', api: { status: 'cancelled', kind: w.kind } } : m)) }))
+    const gone = await del(`/v2/admin/blackouts/${id}`)
+    if (!isGone(gone)) return /** @type {any} */ (gone)
+    commit((st) => ({ ...st, maintenance: st.maintenance.filter((m) => m.id !== id) }))
     await refreshCalendar()
     return { ok: true }
   }
@@ -437,16 +467,16 @@ export async function cancelMaintenance(id, { reason }) {
  * Whether a window can be deleted rather than cancelled: one that hasn't
  * started — still planned, its first day ahead — and that no service-log entry
  * names. Started, finished or cancelled, a window is the yacht's maintenance
- * history (the API's rule; connected, it holds the window's own status).
+ * history. Never offered connected: cancelling deletes it there, so the two
+ * would be the same button twice.
  *
  * @param {State} s
  * @param {State['maintenance'][number]} w
  */
 export function canDeleteWindow(s, w) {
-  if (w.status !== 'scheduled') return false
+  if (!canStore('maintenanceDetails') || w.status !== 'scheduled') return false
   if (s.serviceLog.some((l) => l.windowId === w.id)) return false
-  const api = /** @type {{ api?: { status: string } }} */ (w).api
-  return api ? api.status === 'planned' : w.from > s.workspace.today
+  return w.from > s.workspace.today
 }
 
 /**
@@ -463,13 +493,6 @@ export async function deleteMaintenance(id) {
   const w = s.maintenance.find((m) => m.id === id)
   if (!w) return fail('This window no longer exists.')
   if (!canDeleteWindow(s, w)) return fail('Only a window that hasn’t started can be deleted. Cancel it instead — it stays in the yacht’s history.')
-  if (CONNECTED) {
-    const gone = await del(`/v2/admin/maintenance-windows/${id}`)
-    if (!isGone(gone)) return deleteRefusal(/** @type {any} */ (gone), 'This window', 'Cancel it instead — it frees the yacht just the same and stays in its history.')
-    commit((st) => ({ ...st, maintenance: st.maintenance.filter((m) => m.id !== id) }))
-    await refreshCalendar()
-    return { ok: true }
-  }
   commit((st) => ({
     ...st,
     maintenance: st.maintenance.filter((m) => m.id !== id),
@@ -694,7 +717,8 @@ export async function addServiceEntry(input) {
  * stays completed.
  *
  * Connected: `DELETE /admin/yachts/{yacht_id}/maintenance-logs/{log_id}`
- * (since November 2026).
+ * (since November 2026). There the entry is all that says a window was signed
+ * off, so without it the window waits for a sign-off again.
  *
  * @param {string} id
  * @returns {Promise<SaveResult>}
@@ -706,7 +730,15 @@ export async function deleteServiceEntry(id) {
   if (CONNECTED) {
     const gone = await del(`/v2/admin/yachts/${e.yachtId}/maintenance-logs/${id}`)
     if (!isGone(gone)) return deleteRefusal(/** @type {any} */ (gone), 'This entry', '')
-    commit((st) => ({ ...st, serviceLog: st.serviceLog.filter((l) => l.id !== id) }))
+    commit((st) => {
+      const serviceLog = st.serviceLog.filter((l) => l.id !== id)
+      const reopened = e.windowId && !serviceLog.some((l) => l.windowId === e.windowId) ? e.windowId : null
+      return {
+        ...st,
+        serviceLog,
+        maintenance: reopened ? st.maintenance.map((m) => (m.id === reopened ? { ...m, status: 'scheduled', completedOn: undefined } : m)) : st.maintenance,
+      }
+    })
     return { ok: true }
   }
   commit((st) => ({

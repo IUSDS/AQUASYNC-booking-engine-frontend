@@ -30,7 +30,7 @@ section that aren't connected are hidden with `canStore` (`src/api/source.js`).
 | 7 | Customers; quotes; the pricing preview; bookings (made on hold, confirmed, completed, cancelled, guest details, price lines, timeline); booking documents (sign in front of staff, signing link, decline, void, read the text); crew on a booking (offer, record an answer, release, replace) |
 | 8 | Reports (all 16 `/v2/admin/reports/*` endpoints: Overview, Performance, Operations, Accounting, Custom report); deletes across the console (regions, fleets, categories, marinas, amenities, pickup points, draft yachts, yacht certificates, service-log entries, unstarted maintenance windows, resources, draft tour types, draft offerings, draft add-ons, departures, unrun schedules, crew members, crew certificate files, seasons, draft rate cards and their rules, fees, taxes, discounts, deposit and cancellation policies); fleets, yachts and resources in several regions, yachts at several marinas, resources limited to some yachts; schedules with several start times, and editing a schedule; editing a blackout and crew time away; crew certificate kinds and files |
 | 9 | Booking widgets, the Booking Engine's widget phases 1–3 ([apis/embedds/](apis/embedds/)). **Admin** (`/v2/admin/widgets`): list, create (a draft with its public key), edit, publish (needs one offering on sale), disable, delete (refused while published), on the Book buttons & embeds screen; region photos (`/v2/admin/regions/{id}/media`, `/v2/admin/region-media/{id}`), the cover a widget's first step shows. **Public** (`/v2/public/widgets/{key}/…`, no tenant header, the key is the credential): the guest's way through a widget at `/book/{key}`: config and branding, regions, experience categories, offerings, offering details, the 62-day calendar, departures, booking options (party, children, extras, pickups), live quotes, the cart (`X-Cart-Token`, `Idempotency-Key` per write), the guest's details and booking questions, and the checkout check. **Embed code**: `public/embed.js` reads `data-widget="wgt_…"` and draws a book button, or an item grid or calendar in a frame that sizes itself; also plain HTML, a direct link, a WordPress shortcode and a QR code. |
-| 10 | The backend's checkout Steps 1–2 and rebuilt reports, 2026-11-22 ([embeds/reports-and-widget-backend.md](embeds/reports-and-widget-backend.md), [embeds/AquaSync_API_Implementation_and_Testing_Handoff.pdf](embeds/AquaSync_API_Implementation_and_Testing_Handoff.pdf)). **Widget orders**: the checkout lists the trips' agreements to accept (or sign later by link); "Request to book" places the order (`POST …/cart/order`, the cart token, one `Idempotency-Key` per press kept for its retries), every trip booked on hold, all or none; the order shown with what happens next (confirmation, documents to sign, payment not online); a reload finds it by the cart (`GET …/cart/order`); the guest's own page `/book/{key}/order?token=…` (`GET …/orders/me`, `X-Order-Token`, the token taken out of the address); a new link by email (`POST …/orders/access-link`); a view counted (`POST …/events`); a 429 says how long to wait. **Console**: a widget's numbers (`GET /v2/admin/widgets/{id}/stats`); the quotes list asks for staff offers (`source=staff&purpose=offer`), a quote is accepted by its `booking_id`/`converted_at` stamp; the staff booking's quote is `purpose: booking`, and a comp is quoted free (`complimentary_reason`) where the backend allows it; a widget booking shows its widget and the guest's answers (`widget_id`, `booking_answers`); a signed agreement reads as signed (`presented_body`) with its signature record (how, address, browser, version, fingerprint); customers keep a postal code, country and language, and show a marketing opt-in made at a widget; tour types are whole-yacht only (`charter_mode: shared` is refused). **Reports rebuilt** (Part II of the build record): Performance — bookings and sales by user (staff, online and "not recorded" kept apart; `/bookings-by-user` now means staff) and bookings by customer (`/bookings-by-customer`, the old report); Operations — booking details, crew (split or full allocation), resource usage, cancelled bookings with fee, refund due, refunded, still owed, kept and terms missing, crew payments without amount columns; a new Customers & marketing tab — contacts, customer types (worked out, labelled so), booking sources; Accounting — underpaid by payment stage with completed trips, and payouts, recorded and voided from provider statements (`/v2/admin/payouts`); saved reports on the server (`/v2/admin/reports/saved`). Shared: the new presets, the common filters (yacht, status, source, staff member, currency) under More filters, `limit`/`offset` paging, `format=csv` exports when connected, dates in the company's timezone, and a prompt to pick a currency when a range holds two. |
+| 10 | The backend's checkout Steps 1–2 and rebuilt reports, 2026-11-22 ([embeds/reports-and-widget-backend.md](embeds/reports-and-widget-backend.md), [embeds/AquaSync_API_Implementation_and_Testing_Handoff.pdf](embeds/AquaSync_API_Implementation_and_Testing_Handoff.pdf)). **Widget orders**: the checkout lists the trips' agreements to accept (or sign later by link); "Request to book" places the order (`POST …/cart/order`, the cart token, one `Idempotency-Key` per press kept for its retries), every trip booked on hold, all or none; the order shown with what happens next (confirmation, documents to sign, payment not online); a reload finds it by the cart (`GET …/cart/order`); the guest's own page `/book/{key}/order?token=…` (`GET …/orders/me`, `X-Order-Token`, the token taken out of the address); a new link by email (`POST …/orders/access-link`); a view counted (`POST …/events`); a 429 says how long to wait. **Console**: a widget's numbers (`GET /v2/admin/widgets/{id}/stats`); the quotes list asks for staff offers (`source=staff&purpose=offer`), a quote is accepted by its `booking_id`/`converted_at` stamp; the staff booking's quote is `purpose: booking`, and a comp is quoted free (`complimentary_reason`) where the backend allows it; a widget booking shows its widget and the guest's answers (`widget_id`, `booking_answers`); a signed agreement reads as signed (`presented_body`) with its signature record (how, address, browser, version, fingerprint); customers keep a postal code, country and language, and show a marketing opt-in made at a widget; tour types are whole-yacht only (`charter_mode: shared` is refused). **Reports rebuilt** (Part II of the build record): Performance — bookings and sales by user (staff, online and "not recorded" kept apart; `/bookings-by-user` now means staff) and bookings by customer (`/bookings-by-customer`, the old report); Operations — booking details, crew, resource usage, cancelled bookings with fee, refund due, refunded, still owed, kept and terms missing, crew payments without amount columns; a new Customers & marketing tab — contacts, customer types (worked out, labelled so), booking sources; Accounting — underpaid by payment stage with completed trips, and payouts, recorded and voided from provider statements (`/v2/admin/payouts`); saved reports on the server (`/v2/admin/reports/saved`). Shared: the new presets, the common filters (yacht, status, source, staff member, currency) under More filters, `limit`/`offset` paging, `format=csv` exports when connected, dates in the company's timezone, and a prompt to pick a currency when a range holds two. |
 
 ## Ready next: bookings are live
 
@@ -71,6 +71,31 @@ These stay on the sample workspace, and are hidden when connected:
 The full list of hidden features, with a reason for each, is `NOT_IN_THE_API`
 in [src/api/source.js](../src/api/source.js).
 
+## Production backend (December 2026)
+
+Production runs from `IUSDS/AQUASYNC-booking-engine-backend` (commit f32de2c, the
+organization's `main` d333adf plus what Vercel needs), at
+`https://aquasync-booking-engine-backend.vercel.app`. How the console reaches it
+is in [DEPLOY.md](../DEPLOY.md). The console was moved to its contract on 15
+December 2026, checked against the code and `/openapi.json`, not yet against
+live records. An older backend no longer works with it.
+
+What changed in the API since batch 10, and what the console does now:
+
+- **Maintenance windows are blackouts** with `kind: maintenance` (`/v2/admin/maintenance-windows` is gone). A window always blocks bookings, and has no status, kind of work or vendor. A service-log entry that names it signs it off, and signing off early moves its end, so the days left can be sold. Cancelling deletes it.
+- **Cancellation steps are in whole days** (`days_before_start`). Terms kept with older bookings are still in hours; both are read.
+- **Gone from the API, so hidden when connected** (`NOT_IN_THE_API`): a photo's caption, alt text and hero (the first photo is the cover); a certificate's number and issuer; a yacht category's slug, hull, propulsion, order and icon; an amenity's group and icon; a fleet's code; a tour type's default capacity, minimum notice and breakdown minutes; the order of variants.
+- **New, not connected yet:** webhooks (`/v2/webhooks`, with their own `X-Api-Key`).
+
+For the backend team. The first three need code: they are fixed values, or
+read in a way that ignores the setting.
+
+1. **Signing links point at `http://localhost:8000`.** `SIGN_BASE_URL` is never copied from the AWS secret and isn't a local override, so neither place DEPLOY_VERCEL.md names works (`secrets_manager.py`, `signing_service.py`). The console rebuilds the link on its own address; links sent any other way are broken.
+2. **Guests' order links point at `http://localhost:3000`** (`GUEST_PORTAL_BASE_URL`, `config.py`). It should be the console's address: the path it adds, `/book/{key}/order?token=`, is right.
+3. **Guest emails are off** (`GUEST_EMAILS_ENABLED = False`, `config.py`), so nobody is emailed an order or a signing link.
+4. **Guests share one address behind the console's proxy.** Rate limits and the address kept with a signature use the last `X-Forwarded-For` entry, which is the proxy's. The API could take the guest's address from a header the proxy sends along with the admin key, and trust it only then.
+5. **Migrations to confirm in production:** `customers/01_contact_details.sql` (without it every new customer is refused), `fleet/05_blackout_kinds.sql`, `pricing/04_cancellation_days.sql`, `reports/01_saved_reports.sql`, `reports/02_payouts.sql`, `quotes/02_origin.sql`, `widgets/03` and `04`.
+
 ## Backend version
 
 Batch 10 needs the backend work described in
@@ -104,31 +129,20 @@ not those. Pull it and restart uvicorn before testing batch 8.
 
 ## Backend changes and issues found in batch 10
 
-From the two documents only (the code wasn't available). The handoff marks its
-JSON as "representative", so where a name wasn't shown the console reads the
-likely ones and falls back without breaking. Check these against
-`/openapi.json` when the API runs:
+Batch 10 was first built from two documents, guessing the names they didn't
+show. On 15 December 2026 every call was read against the production code and
+the wrong guesses fixed: the order, its agreements and a closed cart, widget
+numbers, how a document was signed, saved reports, payouts and most report
+columns. The sample workspace answers in the same shapes now. Still true, or
+new from that check:
 
-- **The order's shape.** Read as `order` or the body itself; reference as `reference` or `order_reference`; the access token as `access_token`, `order_token` or `token`; bookings with `reference`, `status`, `total_cents`, `deposit_due_cents`, `paid_cents`, `documents[]` (`name`, `status`, `sign_url`) and the trip under `offering`/`departure` or flat (`title`, `starts_at_local`, `party_size`); `pending[]` by `kind`/`type`/`code` (confirmation, documents, payment with `available`). A replayed order (`Idempotent-Replay`) has no token, so the screen offers the emailed link instead.
-- **Agreements at checkout.** The handoff shows only ids on each item (`items[].agreements`); the build record says they're returned written out. The console reads a top-level `agreements[]` (`id`/`template_id`, `title`/`name`, `body`/`rendered_body`) and ids or objects on items. With ids only, it can't show the wording: the guest would see "Agreement".
-- **A booked cart.** A cart that became an order is read as one whose `status` isn't `open`; the console then reads `GET …/cart/order`.
-- **Events.** Only `type: view` is sent (the one the handoff shows). The stats count "journeys" too; the event that starts one isn't documented, so none is sent.
-- **Widget stats** are read from `totals`/`summary` or the body: `views`, `journeys`, `quotes`, `carts`, `orders`, `bookings`, `booked_cents`, `from`/`to`.
-- **Quotes.** An admin quote's id is read as `id` or `quote_id` (the handoff shows `quote_id`). A comp quote refused (`complimentary_reason` from someone not in `COMPLIMENTARY_QUOTE_ACTORS`) is retried without it, and the comp is taken off after booking as before.
-- **Documents.** The signature record reads `signer_ip`, `signer_user_agent`/`user_agent`, `template_version`, `content_hash`, and treats `signed_via: checkout` (or `accepted_at_checkout`) as accepted at checkout.
-- **Customers.** `marketing_consent`, `marketing_consent_at`, `marketing_consent_source`; a country is sent as its two-letter code.
-- **Reports.**
-  - Payouts:
-    - recording a payout sends `{ provider, provider_payout_id, payout_date, amount_cents (net paid out), currency, payment_ids, refund_ids, note }`, and voiding one sends `{ reason }`;
-    - the list takes `status` = `recorded`/`voided` and `group_by` = `payout`/`day`/`month`;
-    - payments no payout covers are read as `unsettled` (a list, or `{ items }`).
-  - Saved reports: POST `{ name, report, parameters }`, PATCH `{ name }`, the list under `saved_reports`/`reports`/`items`. A view with several reports saves its main one, and the server may refuse `overview`.
-  - The two-currency 400 is spotted by a code or sentence about currency; the currencies are read from `problem.currencies`, else from the sentence.
-  - Row names for booking details (`seller`, `*_local`, `outstanding_cents`, `payments[]`), crew, resource usage, contacts (`marketing_opt_in_at`/`_source`), customer types (`type`, `derived`) and booking sources (`channel`, `percent_of_bookings`) are as the build record describes them. Cancelled's "refund still owed" is read as `refund_owed_cents` or worked out as due − refunded.
-  - Staff are filtered by the console's own staff ids (`user_id`), which is what the API records from `X-Actor-Id`.
-  - Overview, unsigned documents and reconciliation weren't rebuilt: they still count UTC days, and keep the screen's own CSV.
-  - The filter card shows preset dates by UTC "today", so late in a US evening it can show a day ahead. The service resolves `period` itself, so the figures aren't affected.
-  - Checked against a stand-in answering in the excerpt shapes: scratchpad `reports-agent/standin.mjs` + `check-connected.mjs` (34 checks). Run that check again against the real API once it's deployed.
+- **Payouts.** The status is `paid`, `pending` or `failed`; a voided payout isn't listed, no reason is kept for voiding, and its provider id can't be used again. The API has no list of payments no payout covers, only totals, so the dialog offers the payments of the two weeks before the payout.
+- **Crew report.** The API has no split of a booking between its crew and no revenue columns, so the console doesn't show them.
+- **Customers.** The list leaves out postal code, country and language, so they are read when a customer is opened. A country can't be cleared once set. The customers CSV has no language unless the customer was opened first.
+- **A lost order link can't be recovered** while guest emails are off.
+- **Staff in reports** are the console's own staff ids, which is what the API records from `X-Actor-Id`.
+- **Dates.** Overview, unsigned documents and reconciliation still count UTC days. The filter card shows preset dates by UTC "today", so late in a US evening it can show a day ahead; the service works out `period` itself, so the figures aren't affected.
+- **Big exports.** A CSV over 4.5 MB fails on Vercel.
 - The widget doesn't ask guests for a postal code, country or language yet, so the contacts report has them only where staff typed them in.
 - Unpaid widget bookings stay on hold and never lapse on their own (the build record's §13): the seats stay taken until staff confirm or cancel. Worth a rule before widgets go live.
 - `GET /book/{key}` from the API serves the app's `index.html` with the header; its scripts and styles (`/assets/…`) have to be served from the same host too.

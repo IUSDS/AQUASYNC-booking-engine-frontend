@@ -2,7 +2,7 @@ import { clockNow, commit, getState, newId } from './store'
 import { entry, fail } from './audit'
 import { del, get, patch, post, put, request } from './http'
 import { fileProblem, form, galleryFromApi, galleryProblem, saveGallery } from './gallery'
-import { CONNECTED, canStore } from './source'
+import { CONNECTED, canStore, uploadLimit } from './source'
 import { saveCrewRules } from './crewRules'
 import { flagBookings } from './fleet'
 import { lookup } from '../domain/bookings'
@@ -53,7 +53,7 @@ const RESERVED = new Set(['maintenance', 'setup'])
 
 /** What the API stores as a certificate's file. */
 const DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
-const DOCUMENT_MAX_MB = 25
+const DOCUMENT_MAX_MB = uploadLimit(25)
 
 const isWholeNumber = (/** @type {unknown} */ n) => Number.isInteger(n) && /** @type {number} */ (n) >= 0
 const isDate = (/** @type {string} */ d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '')
@@ -150,8 +150,8 @@ const fileFromApi = (block) => (block?.has_file ? { name: block.filename ?? 'Doc
 const certificateFromApi = (d) => ({
   id: d.id,
   kind: d.kind,
-  reference: d.reference ?? '',
-  issuer: d.issuing_body ?? '',
+  reference: '',
+  issuer: '',
   mandatory: d.is_mandatory ?? true,
   issuedOn: d.issued_on ?? null,
   expires: d.expires_on ?? null,
@@ -545,9 +545,8 @@ export async function saveSpecifications(id, specs) {
  * Save the Media tab: exactly one hero, every photo described.
  *
  * Connected, the gallery is the API's: new photos upload, removed ones are
- * deleted, and captions, alt text, order and the hero are written to the
- * ones that stay — then the gallery is read back, so what shows is what the
- * API holds. If one step fails, the steps before it stand; the tab says so
+ * deleted, and each is put in its place (the first is the cover) — then the
+ * gallery is read back, so what shows is what the API holds. If one step fails, the steps before it stand; the tab says so
  * and shows the gallery as it now is.
  *
  * @param {string} id
@@ -858,8 +857,6 @@ export async function addCertificate(yachtId, input, file) {
   const kind = kindKey(input.kind)
   const fields = {
     kind,
-    reference: input.reference.trim() || null,
-    issuing_body: input.issuer.trim() || null,
     is_mandatory: input.mandatory,
     issued_on: input.issuedOn || null,
     expires_on: input.expires || null,
@@ -880,8 +877,8 @@ export async function addCertificate(yachtId, input, file) {
   const record = {
     id: newId(`${yachtId}-cert`),
     kind,
-    reference: fields.reference ?? '',
-    issuer: fields.issuing_body ?? '',
+    reference: input.reference.trim(),
+    issuer: input.issuer.trim(),
     mandatory: input.mandatory,
     issuedOn: fields.issued_on,
     expires: fields.expires_on,
@@ -921,8 +918,8 @@ export async function updateCertificate(yachtId, certId, input) {
     issuedOn: input.issuedOn || null,
     expires: input.expires || null,
   }
-  /** @type {[keyof typeof next, string][]} */
-  const fields = [['kind', 'kind'], ['reference', 'reference'], ['issuer', 'issuing_body'], ['mandatory', 'is_mandatory'], ['issuedOn', 'issued_on'], ['expires', 'expires_on']]
+  /** The number and issuer are the console's own: the API keeps neither. @type {[keyof typeof next, string][]} */
+  const fields = [['kind', 'kind'], ...(CONNECTED ? [] : /** @type {[keyof typeof next, string][]} */ ([['reference', ''], ['issuer', '']])), ['mandatory', 'is_mandatory'], ['issuedOn', 'issued_on'], ['expires', 'expires_on']]
   const changed = fields.filter(([mine]) => next[mine] !== before[mine])
   if (!changed.length) return { ok: true, id: certId }
 

@@ -22,6 +22,9 @@ import { OpenSlotsView } from './views/OpenSlotsView'
 import { TemplatesView } from './views/TemplatesView'
 import { SlotDialog } from './slot/SlotDialog'
 import { NewSlotDialog } from './slot/NewSlotDialog'
+import { DayOptionsDialog } from './slot/DayOptionsDialog'
+import { MaintenanceDialogs } from '../fleet/maintenance/MaintenanceDialogs'
+import { fleetPermissions } from '../fleet/permissions'
 
 const VIEWS = [
   { path: '', label: 'Timeline' },
@@ -34,6 +37,8 @@ const VIEWS = [
 /**
  * @typedef {{ kind: 'new', slotKind: 'one_time' | 'charter_window', yachtId?: string, date?: string, time?: string }
  *   | { kind: 'pause', template: import('../../../api/store').WorkspaceState['scheduleTemplates'][number] }
+ *   | { kind: 'here', yachtId?: string, date: string, time?: string, blocksOnly?: boolean }
+ *   | { kind: 'fleet', dialog: NonNullable<import('../fleet/maintenance/MaintenanceDialogs').FleetDialog> }
  *   | null} DialogState
  */
 
@@ -46,13 +51,20 @@ const VIEWS = [
  * doing today", the week and month "where are the gaps", open slots "what can
  * I sell", and schedules "where do departures come from". The fleet, yacht
  * and experience filters and the date carry from view to view, all in the
- * URL. Maintenance windows and blackouts are set in Fleet and drawn here.
+ * URL.
+ *
+ * Clicking into a yacht's day lists what can be done with it there and then —
+ * add a departure, book it, or block the hull for maintenance or a blackout —
+ * and a blocked day offers to change or lift its block. A booking opens over
+ * the calendar (the booking quick view), so the operator keeps their place.
  */
 export function CalendarPage() {
   const { view = '' } = useParams()
   const state = useWorkspace()
   const toast = useToast()
   const perms = calendarPermissions(state.session.role)
+  // Blocking a hull is Fleet's permission — the same people, the same dialogs.
+  const canBlock = fleetPermissions(state.session.role).maintain
   const today = state.workspace.today
   const p = useCalendarParams(today)
   const [dialog, setDialog] = useState(/** @type {DialogState} */ (null))
@@ -76,6 +88,11 @@ export function CalendarPage() {
     return `/calendar${s ? `?${s}` : ''}`
   }
   const create = (/** @type {{ yachtId?: string, date?: string, time?: string }} */ at) => setDialog({ kind: 'new', slotKind: 'one_time', ...at })
+  const here = (/** @type {{ yachtId: string, date: string, time?: string }} */ at) => setDialog({ kind: 'here', ...at })
+  const done = (/** @type {string} */ message) => {
+    setDialog(null)
+    toast(message)
+  }
   // Connected, the calendar waits for what it draws: departures, the hulls and trips they sell, and what blocks them.
   const needs = /** @type {const} */ (
     view === 'templates'
@@ -92,18 +109,26 @@ export function CalendarPage() {
         title="Calendar"
         sub="Every departure on every hull — what’s booked, what’s still for sale, and what can’t sail. Times are each marina’s local time."
         actions={
-          perms.schedule && (
+          (perms.schedule || canBlock) && (
             <>
-              {canStore('charterWindows') && (
+              {canBlock && (
+                <Button onClick={() => setDialog({ kind: 'here', yachtId: p.yacht || undefined, date: p.date < today ? today : p.date, blocksOnly: true })}>
+                  <Icon name="wrench" size={16} />
+                  Block dates
+                </Button>
+              )}
+              {perms.schedule && canStore('charterWindows') && (
                 <Button onClick={() => setDialog({ kind: 'new', slotKind: 'charter_window', yachtId: p.yacht || undefined, date: p.date })}>
                   <Icon name="calendar" size={16} />
                   Charter window
                 </Button>
               )}
-              <Button variant="primary" onClick={() => create({ yachtId: p.yacht || undefined, date: p.date })}>
-                <Icon name="plus" size={16} />
-                Add departure
-              </Button>
+              {perms.schedule && (
+                <Button variant="primary" onClick={() => create({ yachtId: p.yacht || undefined, date: p.date })}>
+                  <Icon name="plus" size={16} />
+                  Add departure
+                </Button>
+              )}
             </>
           )
         }
@@ -167,8 +192,9 @@ export function CalendarPage() {
           date={p.date}
           experienceId={p.experience}
           canSchedule={perms.schedule}
+          canBlock={canBlock}
           onOpenSlot={openSlot}
-          onCreate={create}
+          onHere={here}
           onDate={toDate}
         />
       )}
@@ -179,9 +205,10 @@ export function CalendarPage() {
           date={p.date}
           experienceId={p.experience}
           canSchedule={perms.schedule}
+          canBlock={canBlock}
           dayHref={dayHref}
           onOpenSlot={openSlot}
-          onCreate={create}
+          onHere={here}
           onDate={toDate}
         />
       )}
@@ -217,11 +244,11 @@ export function CalendarPage() {
 
       {view !== 'templates' && (
         <p className="mb-5 text-xs text-muted">
-          Maintenance windows and blackouts are set in{' '}
+          Click into a yacht’s day to add a departure there or block it for maintenance or a blackout — every window and blackout is also listed in{' '}
           <Link to="/fleet/maintenance" className="font-semibold text-accent hover:underline">
             Fleet · Maintenance & blackouts
-          </Link>{' '}
-          and drawn here. Nothing on the calendar cancels a booking — a closed or blocked departure turns into a task for a person.
+          </Link>
+          . Nothing on the calendar cancels a booking — a closed or blocked departure turns into a task for a person.
         </p>
       )}
 
@@ -230,6 +257,7 @@ export function CalendarPage() {
           state={state}
           slotId={p.slot}
           perms={perms}
+          canBlock={canBlock}
           templateNames={templateNames}
           onClose={() => p.update({ slot: null })}
           onDone={(message) => {
@@ -252,6 +280,22 @@ export function CalendarPage() {
           }}
         />
       )}
+      {dialog?.kind === 'here' && (
+        <DayOptionsDialog
+          state={state}
+          yacht={dialog.yachtId ? (calendarYachts(state, {}).find((y) => y.id === dialog.yachtId) ?? null) : null}
+          date={dialog.date}
+          time={dialog.time}
+          canSchedule={perms.schedule && !dialog.blocksOnly}
+          canBlock={canBlock}
+          bookable={!dialog.blocksOnly}
+          onClose={() => setDialog(null)}
+          onChoose={(choice) =>
+            setDialog(choice.kind === 'new' ? { kind: 'new', slotKind: choice.slotKind, yachtId: dialog.yachtId, date: dialog.date, time: dialog.time } : { kind: 'fleet', dialog: choice.dialog })
+          }
+        />
+      )}
+      {dialog?.kind === 'fleet' && <MaintenanceDialogs state={state} dialog={dialog.dialog} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'pause' && (
         <ReasonDialog
           title={`Pause ${dialog.template.name}?`}

@@ -1,3 +1,5 @@
+import { canStore } from '../../../../api/source'
+
 /**
  * Booking Detail tabs (PRD §11.3 Screen 20) and who sees them.
  *
@@ -18,6 +20,16 @@ export const DETAIL_TABS = [
 /** @param {string} role */
 export function tabsForRole(role) {
   return DETAIL_TABS.filter((t) => t.roles.includes(role))
+}
+
+/**
+ * The tabs a booking shows this role. Connected, a booking has a party size
+ * rather than named guests, so there is no guests tab.
+ *
+ * @param {string} role
+ */
+export function bookingTabs(role) {
+  return tabsForRole(role).filter((t) => t.key !== 'guests' || canStore('guestList'))
 }
 
 /** Actions a role may take on a booking. @param {string} role */

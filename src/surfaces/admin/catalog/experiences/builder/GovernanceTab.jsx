@@ -7,7 +7,7 @@ import { isInFleet } from '../../../../../domain/yachts'
 import { categoriesInOrder, choosable } from '../../../../../domain/fleetSetup'
 import { allYachts } from '../../../../../domain/bookings'
 import { listJoin } from '../../../../../lib/text'
-import { CONNECTED, canStore } from '../../../../../api/source'
+import { canStore } from '../../../../../api/source'
 import { cx } from '../../../../../lib/cx'
 
 /**
@@ -19,8 +19,8 @@ import { cx } from '../../../../../lib/cx'
  * Choosing categories shows, straight away, which of the fleet's yachts that
  * lets in and which it leaves out.
  *
- * Connected, the booking service has no quote-only flag, weather library or
- * age and safety rules; what a weather cancellation gets is part of the
+ * Connected, the booking service has no minimum notice, quote-only flag,
+ * weather library or age and safety rules; what a weather cancellation gets is part of the
  * cancellation policy.
  *
  * @param {import('./CommercialTab').BuilderTabProps} props
@@ -46,13 +46,11 @@ export function GovernanceTab({ state, draft, setDraft }) {
         <Field label="Booking window · days" required hint="How far ahead customers can book.">
           <Input type="number" inputMode="numeric" min={1} max={1095} value={d.bookingWindowDays} onChange={(e) => set({ bookingWindowDays: e.target.value })} />
         </Field>
-        <Field
-          label="Minimum notice · hours"
-          required
-          hint={CONNECTED ? 'Online sales close this long before departure — 1.5 is 90 minutes. Saved as the cutoff and the minimum lead time.' : 'Online sales close this long before departure — 1.5 is 90 minutes.'}
-        >
-          <Input type="number" inputMode="decimal" min={0} max={720} step="any" value={d.cutoffHours} onChange={(e) => set({ cutoffHours: e.target.value })} />
-        </Field>
+        {canStore('minimumNotice') && (
+          <Field label="Minimum notice · hours" required hint="Online sales close this long before departure — 1.5 is 90 minutes.">
+            <Input type="number" inputMode="decimal" min={0} max={720} step="any" value={d.cutoffHours} onChange={(e) => set({ cutoffHours: e.target.value })} />
+          </Field>
+        )}
       </FieldGroup>
 
       {canStore('onlineBooking') && (

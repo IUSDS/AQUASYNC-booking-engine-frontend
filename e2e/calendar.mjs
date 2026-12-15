@@ -95,12 +95,17 @@ check('booking shows re-accommodation', /re-accommodat/i.test(text ?? ''))
 check('flag cause names the cancelled departure', /departure it was sold on was cancelled|departure was cancelled/.test(text ?? ''), text?.match(/[^.]*cancelled[^.]*\./)?.[0])
 await page.screenshot({ path: `${OUT}booking-flagged.png`, fullPage: false })
 
-// 7. Add a one-time departure by clicking an empty stretch of Sea Breeze's lane.
+// 7. Add a one-time departure by clicking an empty stretch of Sea Breeze's lane —
+//    the click lists what can be done there first.
 await go('/calendar?date=2026-09-14')
-const lane = page.locator('[title^="Click an empty stretch to add a departure on Sea Breeze"]').first()
+const lane = page.locator('[title^="Click an empty stretch to add a departure or block time on Sea Breeze"]').first()
 const box = await lane.boundingBox()
 // 5 PM on a 6 AM–10 PM axis.
 await page.mouse.click(box.x + box.width * ((17 - 6) / 16) + 2, box.y + 10)
+await page.waitForTimeout(300)
+text = await dialog().textContent()
+check('the clicked stretch lists what can be done there', /from 5:00 PM/.test(text ?? '') && /Add a departure/.test(text ?? '') && /Block Sea Breeze for maintenance/.test(text ?? ''), text?.slice(0, 120))
+await dialog().getByRole('button', { name: 'Add a departure' }).click()
 await page.waitForTimeout(300)
 d = dialog()
 check('new departure dialog prefilled with the clicked time', (await d.getByLabel(/Departs/).inputValue()) === '17:00', await d.getByLabel(/Departs/).inputValue())

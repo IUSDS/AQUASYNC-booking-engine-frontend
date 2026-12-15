@@ -4,6 +4,7 @@ import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { YachtPhoto } from './YachtPhoto'
 import { photoProvenance } from '../domain/yachts'
+import { canStore } from '../api/source'
 
 /**
  * The yacht a page is about, at a glance: its hero photo, name, build and
@@ -53,10 +54,12 @@ export function YachtGallery({ yacht, open, onClose }) {
               <div className="aspect-[3/2] overflow-hidden rounded-[14px]">
                 <YachtPhoto photo={m} sizes="(max-width: 700px) 90vw, 330px" alt={m.alt || m.caption || yacht.name} />
               </div>
-              <figcaption className="mt-2 text-xs leading-relaxed text-muted">
-                {m.caption || 'Untitled photo'}
-                {m.file && ' · Representative photography'}
-              </figcaption>
+              {(m.caption || m.file || canStore('photoDetails')) && (
+                <figcaption className="mt-2 text-xs leading-relaxed text-muted">
+                  {m.caption || 'Untitled photo'}
+                  {m.file && ' · Representative photography'}
+                </figcaption>
+              )}
             </figure>
           </li>
         ))}

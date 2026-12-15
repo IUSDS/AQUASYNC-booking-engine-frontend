@@ -4,7 +4,7 @@ import { CONNECTED, whenLoaded } from './source'
 import { money } from '../domain/money'
 import { addDays, addMinutes, apiInstant, localDate, zonedInstant } from '../domain/time'
 import { lookup, offeringFor, termsFor } from '../domain/bookings'
-import { NO_DEPOSIT, weatherFromTreatment } from '../domain/policy'
+import { NO_CANCELLATION, NO_DEPOSIT, tierHours, weatherFromTreatment } from '../domain/policy'
 import { tripMinutes } from '../domain/experiences'
 import { BOOKING_STATUS } from '../domain/status'
 
@@ -137,7 +137,7 @@ export function termsFromApi(s, raw, trip) {
     name: snap.name ?? 'Cancellation policy',
     version: snap.version ? String(snap.version) : '',
     tiers: (Array.isArray(snap.tiers) ? snap.tiers : [])
-      .map((/** @type {any} */ t) => ({ minHours: t.hours_before_start ?? 0, refundPercent: Number(t.refund_percent ?? 0), fee: money(t.fee_cents ?? 0), appliesTo: t.applies_to ?? 'total' }))
+      .map((/** @type {any} */ t) => ({ minHours: tierHours(t), refundPercent: Number(t.refund_percent ?? 0), fee: money(t.fee_cents ?? 0), appliesTo: t.applies_to ?? 'total' }))
       .sort((/** @type {{ minHours: number }} */ a, /** @type {{ minHours: number }} */ b) => b.minHours - a.minHours),
     freeRebookDays: 0,
     rebookFee: money(0),
@@ -168,8 +168,7 @@ function fallbackTerms(s, trip) {
       // A library without a weather policy: fall through to the neutral terms.
     }
   }
-  const cancellation = { id: '', name: 'No cancellation terms on record', version: '', tiers: [], freeRebookDays: 0, rebookFee: money(0), weatherTreatment: 'full_refund' }
-  return /** @type {any} */ ({ cancellation, deposit: NO_DEPOSIT, weather: weatherFromTreatment(cancellation) })
+  return /** @type {any} */ ({ cancellation: NO_CANCELLATION, deposit: NO_DEPOSIT, weather: weatherFromTreatment(NO_CANCELLATION) })
 }
 
 /**
@@ -204,11 +203,15 @@ function placesFor(id, size, lead) {
 const zoneOf = (s, yachtId, given = null) => lookup(s).yachts.get(yachtId)?.timezone ?? given ?? s.workspace.timezone
 
 /**
- * A document on a booking as the console lists it.
+ * A document on a booking as the console lists it. Nothing in it says how it
+ * was signed (a signature in front of staff records an address too), except
+ * that one ticked at a widget's checkout is issued already signed, in the same
+ * instant. The booking's timeline says it for the rest: see `signedHow`.
  *
  * @param {any} d
+ * @param {string} [how] `SIGNED_VIA` (domain/documents.js), where it's known.
  */
-export function documentFromApi(d) {
+export function documentFromApi(d, how = '') {
   return {
     id: d.id,
     name: d.name ?? d.template_code ?? 'Document',
@@ -216,8 +219,7 @@ export function documentFromApi(d) {
     status: /** @type {string} */ ({ pending: 'awaiting', signed: 'signed', declined: 'declined', voided: 'voided' }[/** @type {string} */ (d.status)] ?? d.status),
     signedAt: apiInstant(d.signed_at) ?? null,
     signedBy: d.signer_name ?? '',
-    // Ticked at a widget's checkout, signed from the link, or in front of staff.
-    signedVia: d.signed_via === 'checkout' || d.accepted_at_checkout || d.signature_method === 'checkout' ? 'checkout' : d.signer_ip ? 'link' : 'dock',
+    signedVia: how || (d.signed_at && d.signed_at === d.created_at ? 'checkout' : ''),
     api: {
       code: d.template_code ?? '',
       kind: d.kind ?? '',
@@ -233,12 +235,40 @@ export function documentFromApi(d) {
       // The signature's evidence, kept for staff: where it was signed from, the browser, and a fingerprint of the wording signed.
       evidence: {
         ip: d.signer_ip ?? null,
-        browser: d.signer_user_agent ?? d.user_agent ?? d.signer_browser ?? null,
+        browser: d.signer_user_agent ?? null,
         templateVersion: d.template_version ?? null,
-        contentHash: d.content_hash ?? d.rendered_body_hash ?? d.body_sha256 ?? null,
+        contentHash: d.content_hash ?? null,
       },
     },
   }
+}
+
+/**
+ * How each document was signed, from the booking's timeline: in front of
+ * staff, from its link, or ticked at a widget's checkout, where the entry says
+ * neither.
+ *
+ * @param {any[]} events
+ * @returns {Map<string, string>} By document id.
+ */
+const signedHow = (events) =>
+  new Map(
+    events
+      .filter((e) => e.event === 'DOCUMENT_SIGNED' && e.metadata?.document_id)
+      .map((e) => [e.metadata.document_id, e.metadata.signed_at_dock === true ? 'dock' : e.metadata.signed_at_dock === false ? 'link' : 'checkout']),
+  )
+
+/**
+ * Documents just read, with how each was signed: from the timeline read beside
+ * them, or as the record already had it.
+ *
+ * @param {ReturnType<typeof documentFromApi>[]} documents
+ * @param {Booking | undefined} before
+ * @param {Map<string, string>} [how]
+ */
+const withHow = (documents, before, how = new Map()) => {
+  const known = new Map(/** @type {any[]} */ (before?.documents ?? []).map((d) => [d.id, d.signedVia]))
+  return documents.map((d) => ({ ...d, signedVia: how.get(d.id) || known.get(d.id) || d.signedVia }))
 }
 
 /** A crew assignment as the console keeps it. @param {any} a */
@@ -449,7 +479,7 @@ async function readDocuments(uuid) {
   if (!r.ok) return r
   return {
     ok: /** @type {const} */ (true),
-    documents: (r.data?.documents ?? []).map(documentFromApi),
+    documents: (r.data?.documents ?? []).map((/** @type {any} */ d) => documentFromApi(d)),
     gate: { summary: r.data?.summary ?? null, confirmation: r.data?.confirmation ?? null, checkIn: r.data?.check_in ?? null },
   }
 }
@@ -513,7 +543,7 @@ export async function hydrateBooking(id) {
     const next = {
       ...record,
       ...(timeline.ok ? { audit: (timeline.data?.timeline ?? []).map((/** @type {any} */ e) => eventFromApi(st, e)).sort((/** @type {any} */ x, /** @type {any} */ y) => x.at.localeCompare(y.at)) } : {}),
-      ...(docs.ok ? { documents: docs.documents } : {}),
+      ...(docs.ok ? { documents: withHow(docs.documents, before, signedHow(timeline.ok ? (timeline.data?.timeline ?? []) : [])) } : {}),
       ...(crew.ok ? { assignments: crew.assignments } : {}),
       api: { ...record.api, lines: true, timeline: timeline.ok || record.api.timeline, ...(docs.ok ? { documents: docs.gate } : {}), ...(crew.ok ? { crew: true } : {}) },
     }
@@ -547,7 +577,7 @@ export async function refreshDocuments(id) {
   if (!b?.api) return { ok: /** @type {const} */ (false), error: 'This booking no longer exists.' }
   const docs = await readDocuments(b.api.id)
   if (!docs.ok) return docs
-  commit((st) => ({ ...st, bookings: st.bookings.map((x) => (x.id === id ? { ...x, documents: docs.documents, api: { ...x.api, documents: docs.gate } } : x)) }))
+  commit((st) => ({ ...st, bookings: st.bookings.map((x) => (x.id === id ? { ...x, documents: withHow(docs.documents, x), api: { ...x.api, documents: docs.gate } } : x)) }))
   return { ok: /** @type {const} */ (true) }
 }
 
@@ -573,6 +603,15 @@ export const quoteReference = (uuid) => `Q-${uuid.replace(/-/g, '').slice(0, 6).
  * books nothing without a quote, so every phone booking makes one first.
  */
 export const BOOKING_QUOTE_NOTE = 'Priced for a staff booking. [console-booking]'
+
+/**
+ * The note on a booking made from a quote the API had to price again for the
+ * trip's length (`convertQuoteOnline`). It marks its own new quote as used,
+ * not the one the customer was sent, so this is what ties the two together.
+ *
+ * @param {string} reference
+ */
+export const bookedFromNote = (reference) => `Booked from quote ${reference}.`
 
 /**
  * Whether a quote is an offer to a customer, which the quotes list shows. Two
@@ -612,12 +651,13 @@ export function quoteFromApi(q, s, before, extra = {}) {
   const slot = q.availability_id ? s.slots.find((x) => x.id === q.availability_id) : null
   const time = slot ? null : (extra.time ?? before?.api?.time ?? null)
   const experience = lookup(s).experiences.get(experienceId)
-  const minutes = q.duration_minutes ?? (experience ? tripMinutes(experience, q.variant_id ?? null) : 240)
+  // Priced on a date alone, the API keeps the tour's own length whichever variant was asked for: the variant says how long this trip is.
+  const minutes = experience && q.variant_id && !q.availability_id ? tripMinutes(experience, q.variant_id) : (q.duration_minutes ?? (experience ? tripMinutes(experience, null) : 240))
   const startsAt = slot?.starts_at ?? zonedInstant(q.trip_date, time ?? '00:00', timezone)
   const createdAt = /** @type {string} */ (apiInstant(q.created_at)) || clockNow()
   const customer = q.customer_id ? lookup(s).customers.get(q.customer_id) : null
   // Booked from: the booking that names it, or the one the service stamped on it when it was converted.
-  const booked = s.bookings.find((b) => b.status !== 'quote' && ((b.api?.quoteId && b.api.quoteId === uuid) || (q.booking_id && b.api?.id === q.booking_id)))
+  const booked = s.bookings.find((b) => b.status !== 'quote' && ((b.api?.quoteId && b.api.quoteId === uuid) || (q.booking_id && b.api?.id === q.booking_id) || b.notes?.includes(bookedFromNote(id))))
   const expiresAt = /** @type {string} */ (apiInstant(q.expires_at)) || createdAt
   const lines = Array.isArray(q.lines) ? q.lines.map((/** @type {any} */ l) => lineFromApi(l, currency)) : null
   return /** @type {Booking} */ ({
@@ -683,6 +723,10 @@ export function quoteFromApi(q, s, before, extra = {}) {
       time,
       timeKnown: Boolean(slot) || Boolean(time),
       durationMinutes: minutes,
+      // The length the API keeps with the quote, and prices it again at.
+      pricedMinutes: q.duration_minutes ?? minutes,
+      // What else it was priced on, to ask for the same price again.
+      inputs: { variant_id: q.variant_id ?? null, add_ons: q.add_on_selection ?? [], discount_code: q.discount_code ?? null, credit_codes: q.credit_codes ?? [], gratuity_percent: q.gratuity_percent ?? null, pickup_location_id: q.pickup_location_id ?? null },
       expiresAt,
       deposit: q.deposit_due_cents ?? 0,
       balanceDueOn: q.balance_due_on ?? null,

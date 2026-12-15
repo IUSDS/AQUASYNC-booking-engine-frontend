@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Modal } from '../../../../ui/Modal'
 import { Button } from '../../../../ui/Button'
 import { ChoiceCards, Field, Input, MoneyInput, Select, Textarea } from '../../../../ui/Field'
@@ -11,6 +10,7 @@ import { formatMoney, money, parseAmount } from '../../../../domain/money'
 import { addDays, formatCalendarDate, formatDateTime } from '../../../../domain/time'
 import { CREDIT_KINDS, creditBalance, creditState } from '../../../../domain/charges'
 import { extendCredit, issueCredit, voidCredit } from '../../../../api/pricing'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * Issue a credit note or gift certificate. The code is generated; the
@@ -201,9 +201,9 @@ export function CreditDialog({ state, credit: c, onClose, onDone }) {
                       <tr key={r.id}>
                         <Td className="whitespace-nowrap">{formatDateTime(r.at, tz, 'medium')}</Td>
                         <Td>
-                          <Link to={`/bookings/${r.bookingId}`} className="font-medium hover:text-accent hover:underline">
+                          <BookingLink bookingId={r.bookingId} className="font-medium hover:text-accent hover:underline">
                             {r.bookingId}
-                          </Link>
+                          </BookingLink>
                           {r.amount.amount_cents < 0 && <span className="ml-2 text-xs text-muted">put back — the booking was cancelled by us</span>}
                         </Td>
                         <Td align="right" className="tabular-nums">

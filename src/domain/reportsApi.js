@@ -3,8 +3,8 @@ import { money } from './money'
 import { expectedPayouts } from './payments'
 import { refundPreview } from './policy'
 import { holdWindow, usableOn } from './resources'
-import { localDate, localTime } from './time'
-import { FAMILIES, REPORT_DEFAULTS, resolveRange } from './reports'
+import { localDate, localTime, zonedInstant } from './time'
+import { FAMILIES, REPORT_DEFAULTS, familyOf, resolveRange } from './reports'
 
 /**
  * The booking service's report endpoints, answered from the sample workspace.
@@ -24,11 +24,10 @@ import { FAMILIES, REPORT_DEFAULTS, resolveRange } from './reports'
  * while `summary` covers all of them. Every answer carries `report`,
  * `period`, `from`, `to`, `timezone`, `currency`, `filters` and
  * `pagination`. The overview, unsigned documents and payment reconciliation
- * weren't rebuilt: they still read UTC days and take no filters, and
- * bookings by customer is the old bookings-by-user report, moved unchanged.
+ * weren't rebuilt: they still read UTC days and take no filters.
  *
- * Field names the reports document doesn't spell out are this file's best
- * reading of it; the screens read them defensively.
+ * The field names are the service's own, read from its code in December 2026
+ * (app/modules/reports), so a screen that works here works connected.
  *
  * @typedef {import('../api/store').WorkspaceState} State
  * @typedef {Record<string, any>} Query
@@ -87,7 +86,9 @@ export const SALES_ITEM_COLUMNS = [
 ]
 
 export const UNDERPAID_COLUMNS = [
+  { value: 'payment_stage', label: 'Payment Stage' },
   { value: 'deposit_due_cents', label: 'Deposit Due' },
+  { value: 'deposit_outstanding_cents', label: 'Deposit Outstanding' },
   { value: 'processing_fees_cents', label: 'Processing Fees' },
   { value: 'party_size', label: 'Pax Count' },
   { value: 'starts_at', label: 'Departure Date' },
@@ -104,7 +105,12 @@ export const CANCELLED_COLUMNS = [
   { value: 'cancellation_note', label: 'Cancellation Note' },
   { value: 'party_size', label: 'Pax Count' },
   { value: 'booking_total_cents', label: 'Booking Total' },
+  { value: 'paid_cents', label: 'Paid' },
+  { value: 'cancellation_fee_cents', label: 'Cancellation Fee' },
+  { value: 'refund_due_cents', label: 'Refund Due' },
   { value: 'refunded_cents', label: 'Refunded' },
+  { value: 'refund_outstanding_cents', label: 'Refund Still Owed' },
+  { value: 'retained_cents', label: 'Retained' },
   { value: 'currency', label: 'Currency' },
 ]
 
@@ -208,6 +214,12 @@ function sellerOf(b, staffByName) {
   const person = made ? staffByName.get(made.actor) : undefined
   return person ? { kind: 'staff', user: person.id } : { kind: 'unattributed', user: null }
 }
+
+/** What the service calls a seller: it has no staff list, so a staff member is their id. */
+const SELLER_LABELS = { online: 'Online bookings', unattributed: 'Unattributed (no staff recorded)' }
+
+/** A seller as the reports name one. @param {Row['seller']} x */
+const sellerFields = (x) => ({ user_id: x.user, kind: x.kind, user: x.kind === 'staff' ? x.user : SELLER_LABELS[x.kind] })
 
 /** @param {State} s */
 function readBookings(s) {
@@ -322,7 +334,7 @@ function span(q, today, report) {
     if (to < from) throw new Refusal(400, 'VALIDATION_FAILED', 'The end of the range must not be before its start.')
     return { from, to, label: 'custom' }
   }
-  const period = oneOf(q.period, 'period', FAMILIES.report.presets) ?? REPORT_DEFAULTS[report] ?? FAMILIES.report.fallback
+  const period = oneOf(q.period, 'period', FAMILIES[familyOf(report)].presets) ?? REPORT_DEFAULTS[report] ?? FAMILIES.report.fallback
   const r = resolveRange(/** @type {any} */ (period), today)
   return { from: r?.from ?? null, to: r?.to ?? null, label: period }
 }
@@ -379,7 +391,7 @@ function admits(r, f, rule) {
 
 /**
  * The one currency the rows are in. Two are never added together: the
- * service refuses until `currency=` names one.
+ * service refuses, in these words, until `currency=` names one.
  *
  * @param {{ currency: string }[]} rows
  * @param {Scope} f
@@ -388,7 +400,7 @@ function currencyOf(rows, f) {
   if (f.currency) return f.currency
   const set = [...new Set(rows.map((r) => r.currency))].sort()
   if (set.length > 1) {
-    throw new Refusal(400, 'CURRENCY_REQUIRED', `These dates hold amounts in ${set.map((c) => c.toUpperCase()).join(' and ')}. Choose one currency to see them.`, { problem: { currencies: set } })
+    throw new Refusal(400, 'VALIDATION_FAILED', `This range has bookings in more than one currency (${set.join(', ')}); add currency=<code> to report one at a time.`)
   }
   return set[0] ?? null
 }
@@ -406,21 +418,54 @@ function paged(list, q) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 10000) throw invalid('limit', 'must be a whole number from 1 to 10000')
   if (!Number.isInteger(offset) || offset < 0) throw invalid('offset', 'must be a whole number, 0 or more')
   const rows = list.slice(offset, offset + limit)
-  return { rows, pagination: { limit, offset, returned: rows.length, total: list.length, has_more: offset + rows.length < list.length } }
+  return { rows, pagination: { limit, offset, total: list.length, has_more: offset + rows.length < list.length } }
 }
 
+/** How the service words each report's rule for cancelled bookings. */
+const RULES = {
+  bookings: 'excludes cancelled',
+  'bookings-by-user': 'excludes cancelled',
+  'bookings-by-customer': 'excludes cancelled',
+  'bookings-by-item': 'includes cancelled (counted in # Cancelled, no money)',
+  sales: 'includes cancelled (their refunds are real money)',
+  'sales-by-item': 'includes cancelled (their refunds are real money)',
+  'sales-by-user': 'includes cancelled (their refunds are real money)',
+  'booking-details': 'includes every status (filter with status)',
+  'cancelled-bookings': 'cancelled bookings only',
+  'underpaid-bookings': 'excludes cancelled; includes completed trips that still owe',
+  crew: 'excludes cancelled (filter with status)',
+  'crew-payments': 'includes every status (filter with status)',
+  'resource-usage': 'excludes cancelled (filter with status)',
+  contacts: 'counts exclude cancelled bookings (filter with status)',
+  'customer-types': 'excludes cancelled (filter with status)',
+  'booking-sources': 'excludes cancelled (filter with status)',
+  payouts: 'payouts on record only; voided records never appear',
+}
+
+/** A filter as the answer repeats it: always a list. @param {string | null} v */
+const listed = (v) => (v ? [v] : [])
+
 /**
- * The frame every rebuilt report answers in.
+ * The frame every rebuilt report answers in. `filters.status` always lists
+ * the statuses counted; `status_default` says nobody chose them.
  *
  * @param {State} s
- * @param {string} report
+ * @param {keyof typeof RULES} report
  * @param {{ from: string | null, to: string | null, label: string }} w
  * @param {Scope} f
  * @param {Rule} rule
  */
 function frame(s, report, w, f, rule) {
-  const overridden = f.status.length > 0 && rule !== 'only'
-  return { report, period: w.label, from: w.from, to: w.to, timezone: s.workspace.timezone, filters: { ...f, cancelled_rule: overridden ? 'status' : rule } }
+  const chosen = rule === 'only' ? [] : f.status
+  const counted = chosen.length ? chosen : STATUSES.filter((x) => x !== 'cancelled' || (rule !== 'excluded' && rule !== 'never'))
+  return {
+    report,
+    period: w.label,
+    from: w.from,
+    to: w.to,
+    timezone: s.workspace.timezone,
+    filters: { status: counted, status_default: !chosen.length, yacht_id: listed(f.yacht_id), source: listed(f.source), user_id: listed(f.user_id), currency: f.currency, cancelled_rule: RULES[report] },
+  }
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -469,8 +514,8 @@ function context(s) {
   return { rows: rowsOf(s), today, tz: s.workspace.timezone }
 }
 
-/** @param {Row} r */
-const itemName = (r) => r.headline || `${r.yacht} | ${r.tour}`
+/** A product as most reports name it: the yacht and the tour. @param {Row} r */
+const itemName = (r) => `${r.yacht} | ${r.tour}`
 
 /** The UTC instant a booking is counted on — the overview. @param {Row} r @param {string} column */
 function dateColumn(r, column) {
@@ -482,8 +527,8 @@ function onDay(r, column) {
   return column === 'departure' || column === 'availability' ? r.on.availability : column === 'cancelled' ? r.on.cancelled : r.on.created
 }
 
-/** "paid", "partially_paid", "unpaid" — the ledger against the price. @param {Row} r */
-const paymentState = (r) => (r.paid <= 0 ? 'unpaid' : r.paid >= r.total ? 'paid' : 'partially_paid')
+/** The ledger against the price. @param {Row} r */
+const paymentState = (r) => (r.paid <= 0 ? 'unpaid' : r.paid >= r.total ? 'paid_in_full' : 'balance_due')
 
 /* ---------------------------------------------------------------------------
    The endpoints that weren't rebuilt
@@ -566,14 +611,23 @@ export function overview(s, q) {
 /** Whole currency units, rounded to the cent. @param {number} cents */
 const units = (cents) => Math.round(cents) / 100
 
-/** GET /bookings-by-customer — the old bookings-by-user report, moved unchanged: money in whole units, fees positive. @param {State} s @param {Query} q */
+/**
+ * GET /bookings-by-customer — what each customer bought, by booking date.
+ * Unlike every other report its money is in whole units and its fees are
+ * positive, and an item goes by the operator's headline when it has one.
+ *
+ * @param {State} s
+ * @param {Query} q
+ */
 export function bookingsByCustomer(s, q) {
   const { rows, today } = context(s)
-  const w = windowOf('period', q, today, 'start_date')
+  const w = span(q, today, 'bookings-by-customer')
+  const f = scopeOf(q)
+  const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(r.on.created, w))
+  const currency = currencyOf(picked, f)
   /** @type {Map<string, Map<string, Row[]>>} */
   const users = new Map()
-  for (const r of rows) {
-    if (r.status === 'cancelled' || !within(r.created, w)) continue
+  for (const r of picked) {
     const items = users.get(r.customerId) ?? new Map()
     items.set(r.offeringId, [...(items.get(r.offeringId) ?? []), r])
     users.set(r.customerId, items)
@@ -591,13 +645,14 @@ export function bookingsByCustomer(s, q) {
       const first = [...items.values()][0][0]
       const rowsOfItems = [...items.values()]
       const itemFigures = rowsOfItems
-        .map((rs) => ({ item: itemName(rs[0]), offering_id: rs[0].offeringId, ...figures(rs) }))
+        .map((rs) => ({ item: rs[0].headline || itemName(rs[0]), offering_id: rs[0].offeringId, ...figures(rs) }))
         .sort((a, b) => a.item.localeCompare(b.item))
       const summary = { items: itemFigures.length, ...Object.fromEntries(['booking_count', 'pax_count', 'subtotal', 'total_tax', 'booking_total', 'gross_transaction', 'processing_fees', 'net_transaction'].map((k) => [k, sum(itemFigures.map((/** @type {any} */ i) => i[k]))])) }
       return { user: first.customerName, customer_id: customerId, customer_email: first.customerEmail, items: itemFigures.map(money), summary: money(summary) }
     })
     .sort((a, b) => a.user.localeCompare(b.user))
-  return { period: w.label, start_date: w.from, end_date: w.to, currency: list.length ? 'usd' : null, users: list }
+  const page = paged(list, q)
+  return { ...frame(s, 'bookings-by-customer', w, f, 'excluded'), currency, start_date: w.from, end_date: w.to, users: page.rows, pagination: page.pagination }
 }
 
 /** GET /unsigned-documents — windowed on when each was issued. @param {State} s @param {Query} q */
@@ -668,7 +723,7 @@ export function reconciliationDetail(s, id) {
     total_cents: r.total,
     deposit_due_cents: r.deposit,
     paid_cents: r.paid,
-    balance_cents: Math.max(0, r.total - r.paid),
+    balance_cents: r.total - r.paid,
     payment_state: paymentState(r),
     deposit_satisfied: r.paid >= r.deposit,
   }
@@ -977,21 +1032,27 @@ function bySeller(list, rowOf) {
   return [...m.values()].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || String(a.user ?? '').localeCompare(String(b.user ?? '')))
 }
 
-/** What some bookings came to, in cents with fees negative. @param {Row[]} rs */
+/**
+ * What some bookings came to, in cents with fees negative. The booking total
+ * isn't among them: it is the subtotal and the tax.
+ *
+ * @param {Row[]} rs
+ */
 function bookedFigures(rs) {
-  const total = sum(rs.map((r) => r.total))
-  const tax = sum(rs.map((r) => r.tax))
-  const paid = sum(rs.map((r) => r.paid))
-  const fees = -sum(rs.map((r) => r.fees))
+  const live = rs.filter((r) => r.status !== 'cancelled')
+  const tax = sum(live.map((r) => r.tax))
+  const paid = sum(live.map((r) => r.paid))
+  const fees = -sum(live.map((r) => r.fees))
   return {
     booking_count: rs.length,
-    pax_count: sum(rs.map((r) => r.party)),
-    subtotal_cents: total - tax,
+    cancelled_count: rs.length - live.length,
+    pax_count: sum(live.map((r) => r.party)),
+    subtotal_cents: sum(live.map((r) => r.total)) - tax,
     total_tax_cents: tax,
-    booking_total_cents: total,
+    tax_paid_cents: Math.round(sum(live.map((r) => (r.total ? (r.tax * r.paid) / r.total : 0)))),
     total_paid_cents: paid,
     processing_fees_cents: fees,
-    net_transaction_cents: paid + fees,
+    total_paid_after_processing_cents: paid + fees,
   }
 }
 
@@ -1010,14 +1071,20 @@ export function bookingsByUser(s, q) {
   const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(r.on.created, w))
   const currency = currencyOf(picked, f)
   const users = bySeller(picked, (r) => r).map((g) => {
-    /** @type {Map<string, Row[]>} */
-    const items = new Map()
-    for (const r of g.list) items.set(r.offeringId, [...(items.get(r.offeringId) ?? []), r])
-    const itemRows = [...items.values()].map((rs) => ({ item: itemName(rs[0]), offering_id: rs[0].offeringId, yacht: rs[0].yacht, tour_type: rs[0].tour, ...bookedFigures(rs) })).sort((a, b) => a.item.localeCompare(b.item))
-    return { kind: g.kind, user: g.user, user_id: g.user, summary: { items: itemRows.length, ...bookedFigures(g.list) }, items: itemRows }
+    const items = [...groupBy(g.list, (r) => r.offeringId).values()]
+      .map((rs) => ({ offering_id: rs[0].offeringId, yacht_id: rs[0].yachtId, tour_type_id: rs[0].tourTypeId, yacht_name: rs[0].yacht, tour_type_name: rs[0].tour, item: itemName(rs[0]), ...bookedFigures(rs) }))
+      .sort((a, b) => a.tour_type_name.localeCompare(b.tour_type_name) || a.yacht_name.localeCompare(b.yacht_name))
+    return { ...sellerFields(g), items, summary: { items: items.length, ...bookedFigures(g.list) } }
   })
   const page = paged(users, q)
-  return { ...frame(s, 'bookings-by-user', w, f, 'excluded'), currency, summary: { users: users.length, ...bookedFigures(picked) }, users: page.rows, pagination: page.pagination }
+  return {
+    ...frame(s, 'bookings-by-user', w, f, 'excluded'),
+    report_on: 'created',
+    currency,
+    summary: { users: users.length, items: sum(users.map((u) => u.summary.items)), ...bookedFigures(picked) },
+    users: page.rows,
+    pagination: page.pagination,
+  }
 }
 
 /** GET /sales-by-user — money by the day it moved, credited to whoever made the booking. @param {State} s @param {Query} q */
@@ -1027,19 +1094,33 @@ export function salesByUser(s, q) {
   const f = scopeOf(q)
   const txns = movements(rows.filter((r) => admits(r, f, 'included'))).filter((t) => inSpan(t.day, w))
   const currency = currencyOf(txns.map((t) => t.r), f)
-  const users = bySeller(txns, (t) => t.r).map((g) => ({ kind: g.kind, user: g.user, user_id: g.user, ...salesFigures(g.list), ...distinct(g.list) }))
+  const users = bySeller(txns, (t) => t.r).map((g) => ({ ...sellerFields(g), ...salesFigures(g.list), ...distinct(g.list) }))
   const page = paged(users, q)
-  return { ...frame(s, 'sales-by-user', w, f, 'included'), currency, summary: { users: users.length, ...salesFigures(txns), ...distinct(txns) }, users: page.rows, pagination: page.pagination }
+  return { ...frame(s, 'sales-by-user', w, f, 'included'), report_on: 'transaction', currency, summary: { ...salesFigures(txns), ...distinct(txns), users: users.length }, users: page.rows, pagination: page.pagination }
 }
 
 /* ---------------------------------------------------------------------------
    Operations
 --------------------------------------------------------------------------- */
 
+/** A booking's money as Booking details and Resource usage give it: refunds a positive amount, fees negative. @param {Row} r */
+const moneyOf = (r) => ({
+  subtotal_cents: r.total - r.tax,
+  tax_cents: r.tax,
+  total_cents: r.total,
+  payments_cents: r.paidIn,
+  refunds_cents: r.refunded,
+  paid_cents: r.paid,
+  processing_fees_cents: -r.fees,
+  net_paid_cents: r.paid - r.fees,
+})
+
 /**
- * GET /booking-details — one row per booking, every status: who, what, when
- * (UTC and the company's clock), the price, the ledger and what's left.
- * `include_payments` lists each payment and refund.
+ * GET /booking-details — one row per booking, every status, the latest trip
+ * first: who, what, when (UTC and the company's clock), the price, the ledger
+ * and what's left. `include_payments` lists each payment and refund. In the
+ * summary the booked money leaves cancelled bookings out; the ledger's
+ * doesn't.
  *
  * @param {State} s
  * @param {Query} q
@@ -1048,19 +1129,19 @@ export function bookingDetails(s, q) {
   const { rows, today, tz } = context(s)
   const w = span(q, today, 'booking-details')
   const f = scopeOf(q)
-  const on = oneOf(q.report_on, 'report_on', ['created', 'availability']) ?? 'created'
+  const on = oneOf(q.report_on, 'report_on', ['availability', 'cancelled', 'created', 'last_booked']) ?? 'created'
   const withPayments = q.include_payments === true || q.include_payments === 'true'
-  const picked = rows
-    .filter((r) => admits(r, f, 'included') && inSpan(onDay(r, on), w))
-    .sort((a, b) => String(on === 'availability' ? a.at.availability : a.at.created).localeCompare(String(on === 'availability' ? b.at.availability : b.at.created)) || a.id.localeCompare(b.id))
+  const picked = rows.filter((r) => admits(r, f, 'included') && inSpan(onDay(r, on), w)).sort((a, b) => String(b.starts).localeCompare(String(a.starts)) || a.id.localeCompare(b.id))
   const currency = currencyOf(picked, f)
   const owed = (/** @type {Row} */ r) => (r.status === 'cancelled' ? 0 : Math.max(0, r.total - r.paid))
+  const over = (/** @type {Row} */ r) => (r.status === 'cancelled' ? 0 : Math.max(0, r.paid - r.total))
   const list = picked.map((r) => ({
     booking_id: r.id,
     reference: r.id,
     status: r.status,
     source: r.source,
-    seller: r.seller,
+    widget_id: r.widgetId,
+    ...sellerFields(r.seller),
     customer_id: r.customerId,
     customer_name: r.customerName,
     customer_email: r.customerEmail,
@@ -1071,49 +1152,51 @@ export function bookingDetails(s, q) {
     tour_type: r.tour,
     offering_id: r.offeringId,
     item: itemName(r),
-    created_at: out(r.created),
-    created_at_local: localIso(r.created, tz),
     starts_at: out(r.starts),
-    starts_at_local: localIso(r.starts, tz),
     ends_at: out(r.ends),
-    ends_at_local: localIso(r.ends, tz),
+    starts_at_local: localIso(r.starts, tz),
+    booked_at: out(r.created),
+    booked_at_local: localIso(r.created, tz),
+    cancelled_at: out(r.cancelled),
     party_size: r.party,
     currency: r.currency,
-    subtotal_cents: r.total - r.tax,
-    tax_cents: r.tax,
-    total_cents: r.total,
     deposit_due_cents: r.deposit,
-    payments_cents: r.paidIn,
-    refunds_cents: -r.refunded,
-    paid_cents: r.paid,
-    processing_fees_cents: -r.fees,
+    ...moneyOf(r),
+    payment_count: r.payments.length,
+    refund_count: r.refunds.length,
     outstanding_cents: owed(r),
-    payment_state: paymentState(r),
+    overpaid_cents: over(r),
+    payment_state: r.status === 'cancelled' ? 'cancelled' : paymentState(r),
+    deposit_satisfied: r.paid >= r.deposit,
     ...(withPayments
       ? {
-          payments: r.payments.map((p) => ({ payment_id: p.id, received_at: out(p.at), amount_cents: p.amount, processing_fee_cents: p.fee, method: p.method, reference: p.reference })),
-          refunds: r.refunds.map((x) => ({ refund_id: x.id, refunded_at: out(x.at), amount_cents: x.amount, processing_fee_cents: x.fee, reference: x.reference })),
+          payments: r.payments.map((p) => ({ id: p.id, amount_cents: p.amount, processing_fee_cents: -p.fee, method: p.method, reference: p.reference, at: out(p.at) })),
+          refunds: r.refunds.map((x) => ({ id: x.id, amount_cents: x.amount, processing_fee_cents: -x.fee, method: null, reference: x.reference, at: out(x.at) })),
         }
       : {}),
   }))
+  const live = picked.filter((r) => r.status !== 'cancelled')
+  const total = (/** @type {Row[]} */ rs, /** @type {keyof ReturnType<typeof moneyOf>} */ k) => sum(rs.map((r) => moneyOf(r)[k]))
   const page = paged(list, q)
   return {
     ...frame(s, 'booking-details', w, f, 'included'),
     report_on: on,
-    include_payments: withPayments,
     currency,
     summary: {
       booking_count: picked.length,
-      pax_count: sum(picked.map((r) => r.party)),
-      subtotal_cents: sum(picked.map((r) => r.total - r.tax)),
-      tax_cents: sum(picked.map((r) => r.tax)),
-      total_cents: sum(picked.map((r) => r.total)),
-      deposit_due_cents: sum(picked.map((r) => r.deposit)),
-      payments_cents: sum(picked.map((r) => r.paidIn)),
-      refunds_cents: -sum(picked.map((r) => r.refunded)),
-      paid_cents: sum(picked.map((r) => r.paid)),
-      processing_fees_cents: -sum(picked.map((r) => r.fees)),
-      outstanding_cents: sum(picked.map(owed)),
+      cancelled_count: picked.length - live.length,
+      pax_count: sum(live.map((r) => r.party)),
+      subtotal_cents: total(live, 'subtotal_cents'),
+      tax_cents: total(live, 'tax_cents'),
+      total_cents: total(live, 'total_cents'),
+      deposit_due_cents: sum(live.map((r) => r.deposit)),
+      outstanding_cents: sum(live.map(owed)),
+      overpaid_cents: sum(live.map(over)),
+      payments_cents: total(picked, 'payments_cents'),
+      refunds_cents: total(picked, 'refunds_cents'),
+      paid_cents: total(picked, 'paid_cents'),
+      processing_fees_cents: total(picked, 'processing_fees_cents'),
+      net_paid_cents: total(picked, 'net_paid_cents'),
     },
     bookings: page.rows,
     pagination: page.pagination,
@@ -1154,48 +1237,57 @@ export function cancelled(s, q) {
   const columns = pick(q.columns, CANCELLED_COLUMNS)
   const picked = rows.filter((r) => admits(r, f, 'only') && r.cancelled && inSpan(r.on.cancelled, w)).sort((a, b) => String(b.cancelled).localeCompare(String(a.cancelled)))
   const currency = currencyOf(picked, f)
-  const list = picked.map((r) => {
+  const all = picked.map((r) => {
     const t = cancellationTerms(r)
-    /** @type {Record<string, unknown>} */
-    const d = { starts_at: out(r.starts), created_at: out(r.created), cancelled_at: out(r.cancelled), cancellation_reason: r.reason, cancellation_note: r.note, party_size: r.party, booking_total_cents: r.total, refunded_cents: r.refunded, currency: r.currency }
     return {
-      booking_id: r.id,
-      reference: r.id,
-      customer_name: r.customerName,
-      customer_email: r.customerEmail,
-      yacht: r.yacht,
-      tour_type: r.tour,
-      ...Object.fromEntries(columns.map((c) => [c, d[c]])),
+      r,
+      starts_at: out(r.starts),
+      created_at: out(r.created),
+      cancelled_at: out(r.cancelled),
+      cancellation_reason: r.reason,
+      cancellation_note: r.note,
+      party_size: r.party,
       booking_total_cents: r.total,
       paid_cents: r.paidIn,
       cancellation_fee_cents: t.fee,
       refund_due_cents: t.due,
       refunded_cents: r.refunded,
-      refund_owed_cents: t.due === null ? null : Math.max(0, t.due - r.refunded),
+      refund_outstanding_cents: t.due === null ? null : Math.max(0, t.due - r.refunded),
       retained_cents: r.paidIn - r.refunded,
-      terms_missing: t.due === null,
       currency: r.currency,
     }
   })
-  const known = (/** @type {'cancellation_fee_cents' | 'refund_due_cents' | 'refund_owed_cents'} */ k) => sum(list.map((b) => b[k] ?? 0))
-  const page = paged(list, q)
+  const total = (/** @type {'booking_total_cents' | 'paid_cents' | 'cancellation_fee_cents' | 'refund_due_cents' | 'refunded_cents' | 'refund_outstanding_cents' | 'retained_cents' | 'party_size'} */ k) => sum(all.map((b) => b[k] ?? 0))
+  const page = paged(all, q)
   return {
     ...frame(s, 'cancelled-bookings', w, f, 'only'),
+    start_date: w.from,
+    end_date: w.to,
     columns,
     currency,
-    count: list.length,
+    count: all.length,
     summary: {
-      count: list.length,
-      terms_missing_count: list.filter((b) => b.terms_missing).length,
-      booking_total_cents: sum(list.map((b) => b.booking_total_cents)),
-      paid_cents: sum(list.map((b) => b.paid_cents)),
-      cancellation_fee_cents: known('cancellation_fee_cents'),
-      refund_due_cents: known('refund_due_cents'),
-      refunded_cents: sum(list.map((b) => b.refunded_cents)),
-      refund_owed_cents: known('refund_owed_cents'),
-      retained_cents: sum(list.map((b) => b.retained_cents)),
+      count: all.length,
+      booking_total_cents: total('booking_total_cents'),
+      paid_cents: total('paid_cents'),
+      refunded_cents: total('refunded_cents'),
+      retained_cents: total('retained_cents'),
+      cancellation_fee_cents: total('cancellation_fee_cents'),
+      refund_due_cents: total('refund_due_cents'),
+      refund_outstanding_cents: total('refund_outstanding_cents'),
+      pax_count: total('party_size'),
+      terms_missing_count: all.filter((b) => b.refund_due_cents === null).length,
     },
-    bookings: page.rows,
+    // Who and what always; every fact about the cancellation only when asked for.
+    bookings: page.rows.map((b) => ({
+      booking_id: b.r.id,
+      reference: b.r.id,
+      customer_name: b.r.customerName,
+      customer_email: b.r.customerEmail,
+      yacht: b.r.yacht,
+      tour_type: b.r.tour,
+      ...Object.fromEntries(columns.map((c) => [c, /** @type {Record<string, unknown>} */ (b)[c]])),
+    })),
     pagination: page.pagination,
   }
 }
@@ -1238,32 +1330,18 @@ export function crewPayments(s, q) {
     )
     .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
   const page = paged(list, q)
-  return { ...frame(s, 'crew-payments', w, f, 'included'), currency: null, amount_column_present: false, count: list.length, total_paid_cents: null, payments: page.rows, pagination: page.pagination }
+  return { ...frame(s, 'crew-payments', w, f, 'included'), currency: null, start_date: w.from, end_date: w.to, amount_column_present: false, count: list.length, total_paid_cents: 0, payments: page.rows, pagination: page.pagination }
 }
 
-/**
- * Cents shared out in whole cents: the first shares take the spare cents, so
- * the shares always add back up to the whole.
- *
- * @param {number} cents
- * @param {number} n
- */
-function shares(cents, n) {
-  const base = Math.trunc(cents / n)
-  let rest = cents - base * n
-  return Array.from({ length: n }, () => {
-    const extra = rest > 0 ? 1 : rest < 0 ? -1 : 0
-    rest -= extra
-    return base + extra
-  })
-}
+/** Which assignments count as crewing a trip when none is named. */
+const CREWED = ['accepted', 'completed']
 
 /**
- * GET /crew — each crew member and the trips they crewed: departures,
- * bookings, guests and the bookings' money. `allocation=split` (the default)
- * shares a booking's money between its crew in exact cents, so the rows add
- * up to the summary; `full` credits each crew member with all of it, and the
- * summary still counts each booking once.
+ * GET /crew — one row per crew member per item: departures, bookings, guests
+ * and the bookings' money. A row carries the whole of each booking that
+ * person worked — nothing is shared out — so where two worked one booking
+ * both show it, and the rows add up to more than the summary, which counts
+ * each booking once.
  *
  * @param {State} s
  * @param {Query} q
@@ -1272,72 +1350,57 @@ export function crew(s, q) {
   const { rows, today } = context(s)
   const w = span(q, today, 'crew')
   const f = scopeOf(q)
-  const allocation = oneOf(q.allocation, 'allocation', ['split', 'full']) ?? 'split'
-  const on = oneOf(q.report_on, 'report_on', ['created', 'availability']) ?? 'created'
+  const on = oneOf(q.report_on, 'report_on', ['availability', 'cancelled', 'created', 'last_booked']) ?? 'availability'
   const asked = oneOf(q.assignment_status, 'assignment_status', Object.keys(ASSIGNMENT))
+  const statuses = asked ? [asked] : CREWED
   const member = q.crew_member_id ? String(q.crew_member_id) : null
   const people = lookup(s).crew
-  const crewOf = (/** @type {Row} */ r) => r.b.assignments.filter((a) => (asked ? a.state === asked : a.state !== 'declined' && a.state !== 'released'))
-  const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(onDay(r, on), w) && crewOf(r).length && (!member || crewOf(r).some((a) => a.crewId === member)))
-  const currency = currencyOf(picked, f)
-  /** @type {Map<string, { r: Row, money: { subtotal: number, tax: number, total: number, paid: number, net: number } }[]>} */
-  const credited = new Map()
-  for (const r of picked) {
-    const team = [...new Set(crewOf(r).map((a) => a.crewId))]
-    const n = allocation === 'split' ? team.length : 1
-    const split = { subtotal: shares(r.total - r.tax, n), tax: shares(r.tax, n), total: shares(r.total, n), paid: shares(r.paid, n), net: shares(r.paid - r.fees, n) }
-    team.forEach((id, i) => {
-      const k = allocation === 'split' ? i : 0
-      credited.set(id, [...(credited.get(id) ?? []), { r, money: { subtotal: split.subtotal[k], tax: split.tax[k], total: split.total[k], paid: split.paid[k], net: split.net[k] } }])
-    })
-  }
-  const grandTotal = sum(picked.map((r) => r.total))
-  const percent = (/** @type {number} */ cents) => (grandTotal ? Math.round((cents / grandTotal) * 10000) / 100 : 0)
-  const figures = (/** @type {{ r: Row, money: { subtotal: number, tax: number, total: number, paid: number, net: number } }[]} */ xs) => {
-    const total = sum(xs.map((x) => x.money.total))
+  const crewOf = (/** @type {Row} */ r) => [...new Set(r.b.assignments.filter((a) => statuses.includes(ASSIGNMENT[/** @type {keyof typeof ASSIGNMENT} */ (a.state)] ?? a.state)).map((a) => a.crewId))]
+  const worked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(onDay(r, on), w) && crewOf(r).length)
+  const currency = currencyOf(worked, f)
+  const picked = worked.filter((r) => !member || crewOf(r).includes(member))
+  const figures = (/** @type {Row[]} */ rs) => {
+    const live = rs.filter((r) => r.status !== 'cancelled')
     return {
-      availabilities: new Set(xs.map((x) => x.r.departure)).size,
-      bookings: xs.length,
-      pax_count: sum(xs.map((x) => x.r.party)),
-      subtotal_cents: sum(xs.map((x) => x.money.subtotal)),
-      tax_cents: sum(xs.map((x) => x.money.tax)),
-      total_cents: total,
-      percent_of_total: percent(total),
-      revenue_collected_cents: sum(xs.map((x) => x.money.paid)),
-      net_revenue_cents: sum(xs.map((x) => x.money.net)),
+      pax_count: sum(live.map((r) => r.party)),
+      subtotal_cents: sum(live.map((r) => r.total - r.tax)),
+      tax_cents: sum(live.map((r) => r.tax)),
+      total_cents: sum(live.map((r) => r.total)),
     }
   }
-  const list = [...credited.entries()]
-    .filter(([id]) => !member || id === member)
-    .map(([id, xs]) => {
-      /** @type {Map<string, typeof xs>} */
-      const items = new Map()
-      for (const x of xs) items.set(x.r.offeringId, [...(items.get(x.r.offeringId) ?? []), x])
+  const credits = picked.flatMap((r) =>
+    crewOf(r)
+      .filter((id) => !member || id === member)
+      .map((id) => ({ id, r })),
+  )
+  const list = [...groupBy(credits, (x) => `${x.id}\u0000${x.r.offeringId}`).values()]
+    .map((xs) => {
+      const { id, r } = xs[0]
       return {
         crew_member_id: id,
         crew_member: people.get(id)?.name ?? id,
-        ...figures(xs),
-        items: [...items.values()].map((ys) => ({ item: itemName(ys[0].r), offering_id: ys[0].r.offeringId, ...figures(ys) })).sort((a, b) => b.total_cents - a.total_cents || a.item.localeCompare(b.item)),
+        offering_id: r.offeringId,
+        yacht_id: r.yachtId,
+        tour_type_id: r.tourTypeId,
+        item: itemName(r),
+        ...figures(xs.map((x) => x.r)),
+        availabilities: new Set(xs.map((x) => x.r.departure)).size,
+        bookings: xs.length,
+        currency,
       }
     })
-    .sort((a, b) => b.total_cents - a.total_cents || a.crew_member.localeCompare(b.crew_member))
+    .sort((a, b) => a.crew_member.toLowerCase().localeCompare(b.crew_member.toLowerCase()) || a.item.localeCompare(b.item))
   const page = paged(list, q)
   return {
     ...frame(s, 'crew', w, f, 'excluded'),
     report_on: on,
-    allocation,
+    assignment_status: statuses,
     currency,
     summary: {
-      crew_members: list.length,
+      crew_members: new Set(list.map((c) => c.crew_member_id)).size,
       availabilities: new Set(picked.map((r) => r.departure)).size,
       bookings: picked.length,
-      pax_count: sum(picked.map((r) => r.party)),
-      subtotal_cents: sum(picked.map((r) => r.total - r.tax)),
-      tax_cents: sum(picked.map((r) => r.tax)),
-      total_cents: grandTotal,
-      percent_of_total: grandTotal ? 100 : 0,
-      revenue_collected_cents: sum(picked.map((r) => r.paid)),
-      net_revenue_cents: sum(picked.map((r) => r.paid - r.fees)),
+      ...figures(picked),
     },
     crew: page.rows,
     pagination: page.pagination,
@@ -1377,12 +1440,16 @@ export function resourceUsage(s, q) {
     const extras = sum(d.rs.map((r) => unitsOf(r, id, 'addon')))
     return { required, extras, used: required + extras }
   }
+  // The service keeps no units out of service, so it counts a resource's whole stock. This workspace does: those aren't on hand.
+  const onHand = (/** @type {typeof resources[number]} */ x, /** @type {string} */ date) => usableOn(x, date)
+  /** @type {{ date: string, rs: Row[], row: any }[]} */
   const usage = []
   for (const x of resources) {
     for (const d of departures.values()) {
       const lead = d.rs[0]
       const u = used(d, x.id)
-      if (!u.used || !d.rs.some((r) => admits(r, f, 'excluded')) || !inSpan(lead.on.availability, w)) continue
+      const behind = d.rs.filter((r) => admits(r, f, 'excluded') && unitsOf(r, x.id, 'requirement') + unitsOf(r, x.id, 'addon') > 0)
+      if (!u.used || !behind.length || !inSpan(lead.on.availability, w)) continue
       const win = holdWindow(d, x)
       const inUse = sum(
         [...departures.values()]
@@ -1392,73 +1459,84 @@ export function resourceUsage(s, q) {
           })
           .map((o) => used(o, x.id).used),
       )
-      const usable = usableOn(x, localDate(d.starts_at, tz))
-      const behind = d.rs.filter((r) => unitsOf(r, x.id, 'requirement') + unitsOf(r, x.id, 'addon') > 0)
+      const date = localDate(d.starts_at, tz)
+      const owned = onHand(x, date)
       usage.push({
-        resource_id: x.id,
-        resource: x.name,
-        kind: x.kind,
-        unit: x.unit,
-        availability_id: d.key,
-        starts_at: out(utc(d.starts_at)),
-        starts_at_local: localIso(d.starts_at, tz),
-        yacht: lead.yacht,
-        tour_type: lead.tour,
-        quantity_owned: x.quantity,
-        usable_units: usable,
-        required_units: u.required,
-        extras_units: u.extras,
-        used_units: u.used,
-        in_use_units: inUse,
-        available_units: Math.max(0, usable - inUse),
-        overbooked_units: Math.max(0, inUse - usable),
-        bookings: behind.map((r) => ({ booking_id: r.id, reference: r.id, units: unitsOf(r, x.id, 'requirement') + unitsOf(r, x.id, 'addon'), total_cents: r.total, paid_cents: r.paid })),
-        currency: lead.currency,
-        subtotal_cents: sum(behind.map((r) => r.total - r.tax)),
-        tax_cents: sum(behind.map((r) => r.tax)),
-        total_cents: sum(behind.map((r) => r.total)),
-        total_paid_cents: sum(behind.map((r) => r.paid)),
+        date,
+        rs: behind,
+        row: {
+          resource_id: x.id,
+          resource: x.name,
+          kind: x.kind,
+          resource_status: x.status,
+          quantity_owned: owned,
+          availability_id: d.key,
+          starts_at: out(utc(d.starts_at)),
+          ends_at: out(utc(d.ends_at)),
+          yacht: lead.yacht,
+          tour_type: lead.tour,
+          mandatory_units: u.required,
+          addon_units: u.extras,
+          used_units: u.used,
+          in_use_units: inUse,
+          available_units: Math.max(0, owned - inUse),
+          overbooked_units: Math.max(0, inUse - owned),
+          booking_count: behind.length,
+          bookings: behind.map((r) => ({ booking_id: r.id, reference: r.id, status: r.status, customer_name: r.customerName, party_size: r.party, addon_units: unitsOf(r, x.id, 'addon') })),
+          ...usageMoney(behind),
+        },
       })
     }
   }
-  usage.sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)) || a.resource.localeCompare(b.resource))
-  const bookingsUsed = [...new Set(usage.flatMap((u) => u.bookings.map((b) => b.booking_id)))].map((id) => /** @type {Row} */ (rows.find((r) => r.id === id)))
+  usage.sort((a, b) => String(a.row.starts_at).localeCompare(String(b.row.starts_at)) || a.row.resource.toLowerCase().localeCompare(b.row.resource.toLowerCase()))
+  const bookingsUsed = [...new Set(usage.flatMap((u) => u.rs))]
   const currency = currencyOf(bookingsUsed, f)
-  const page = paged(usage, q)
+  const page = paged(
+    usage.map((u) => u.row),
+    q,
+  )
   return {
     ...frame(s, 'resource-usage', w, f, 'excluded'),
     currency,
     summary: {
       resources: resources.length,
-      resources_used: resources.filter((x) => usage.some((u) => u.resource_id === x.id)).length,
-      departures: new Set(usage.map((u) => u.availability_id)).size,
+      resources_used: new Set(usage.map((u) => u.row.resource_id)).size,
+      departures: new Set(usage.map((u) => u.row.availability_id)).size,
       usage_rows: usage.length,
-      used_units: sum(usage.map((u) => u.used_units)),
-      overbooked_rows: usage.filter((u) => u.overbooked_units > 0).length,
       bookings: bookingsUsed.length,
-      subtotal_cents: sum(bookingsUsed.map((r) => r.total - r.tax)),
-      tax_cents: sum(bookingsUsed.map((r) => r.tax)),
-      total_cents: sum(bookingsUsed.map((r) => r.total)),
-      total_paid_cents: sum(bookingsUsed.map((r) => r.paid)),
+      used_units: sum(usage.map((u) => u.row.used_units)),
+      ...usageMoney(bookingsUsed),
     },
     resources: resources.map((x) => {
-      const mine = usage.filter((u) => u.resource_id === x.id)
+      const mine = usage.filter((u) => u.row.resource_id === x.id)
+      const owned = mine.length ? Math.min(...mine.map((u) => u.row.quantity_owned)) : onHand(x, today)
+      const peak = Math.max(0, ...mine.map((u) => u.row.in_use_units))
       return {
         resource_id: x.id,
         resource: x.name,
         kind: x.kind,
-        unit: x.unit,
-        quantity_owned: x.quantity,
-        used_units: sum(mine.map((u) => u.used_units)),
-        peak_in_use_units: Math.max(0, ...mine.map((u) => u.in_use_units)),
-        departures: mine.length,
-        overbooked_departures: mine.filter((u) => u.overbooked_units > 0).length,
+        status: x.status,
+        quantity_owned: owned,
+        departures_used: mine.length,
+        used_units: sum(mine.map((u) => u.row.used_units)),
+        bookings: new Set(mine.flatMap((u) => u.rs)).size,
+        peak_in_use_units: peak,
+        min_available_units: Math.max(0, owned - peak),
       }
     }),
     usage: page.rows,
     pagination: page.pagination,
   }
 }
+
+/** What the bookings behind a resource come to. @param {Row[]} rs */
+const usageMoney = (rs) => ({
+  amount_cents: sum(rs.map((r) => r.total)),
+  subtotal_cents: sum(rs.map((r) => r.total - r.tax)),
+  tax_cents: sum(rs.map((r) => r.tax)),
+  total_paid_cents: sum(rs.map((r) => r.paid)),
+  outstanding_cents: sum(rs.map((r) => Math.max(0, r.total - r.paid))),
+})
 
 /* ---------------------------------------------------------------------------
    Accounting: underpaid
@@ -1472,11 +1550,12 @@ const pick = (asked, all) => {
 
 /**
  * How far an underpaid booking has got with paying: the deposit not yet
- * met, part paid, or nothing paid where no deposit was asked for first.
+ * met, part paid, or nothing paid where no deposit was asked for. One asked
+ * for in full up front owes its deposit until it's all in.
  *
  * @param {Row} r
  */
-const stageOf = (r) => (r.deposit < r.total && r.paid < r.deposit ? 'pending_deposit' : r.paid <= 0 ? 'unpaid' : 'partial_payment')
+const stageOf = (r) => (r.paid < r.deposit ? 'pending_deposit' : r.paid <= 0 ? 'unpaid' : 'partial_payment')
 
 /**
  * GET /underpaid-bookings — bookings the ledger shows short, windowed on the
@@ -1496,7 +1575,7 @@ export function underpaid(s, q) {
     .filter((r) => (LIVE.has(r.status) || r.status === 'completed') && r.total > r.paid && admits(r, f, 'never') && inSpan(r.on.created, w) && (!stage || stageOf(r) === stage))
     .sort((a, b) => String(a.starts).localeCompare(String(b.starts)))
   const currency = currencyOf(owing, f)
-  const detail = (/** @type {Row} */ r) => ({ deposit_due_cents: r.deposit, processing_fees_cents: r.fees, party_size: r.party, starts_at: out(r.starts), created_at: out(r.created), status: r.status, currency: r.currency })
+  const detail = (/** @type {Row} */ r) => ({ payment_stage: stageOf(r), deposit_due_cents: r.deposit, deposit_outstanding_cents: Math.max(0, r.deposit - r.paid), processing_fees_cents: -r.fees, party_size: r.party, starts_at: out(r.starts), created_at: out(r.created), status: r.status, currency: r.currency })
   const byStage = (/** @type {string} */ k) => {
     const rs = owing.filter((r) => stageOf(r) === k)
     return { count: rs.length, outstanding_cents: sum(rs.map((r) => r.total - r.paid)) }
@@ -1505,6 +1584,8 @@ export function underpaid(s, q) {
   const page = paged(owing, q)
   return {
     ...frame(s, 'underpaid-bookings', w, f, 'never'),
+    start_date: w.from,
+    end_date: w.to,
     columns,
     currency,
     summary: {
@@ -1528,9 +1609,6 @@ export function underpaid(s, q) {
         booking_total_cents: r.total,
         paid_cents: r.paid,
         outstanding_cents: r.total - r.paid,
-        deposit_outstanding_cents: Math.max(0, r.deposit - r.paid),
-        payment_stage: stageOf(r),
-        booking_status: r.status,
         ...Object.fromEntries(columns.map((c) => [c, d[c]])),
       }
     }),
@@ -1556,61 +1634,63 @@ function optInOf(c) {
 /**
  * GET /contacts — one row per customer, never twice: their details, their
  * marketing opt-in, where they are and what they speak, and what they've
- * booked. With every date it lists every customer; with a window, those who
- * booked in it.
+ * booked. `report_on=booked` lists the customers with a booking taken in the
+ * window, counting those bookings; `created` lists the ones whose record was
+ * made in it — with every date, every customer — counting all they've booked.
  *
  * @param {State} s
  * @param {Query} q
  */
 export function contacts(s, q) {
-  const { rows, today } = context(s)
+  const { rows, today, tz } = context(s)
   const w = span(q, today, 'contacts')
   const f = scopeOf(q)
-  const on = oneOf(q.report_on, 'report_on', ['created', 'availability']) ?? 'created'
+  const on = oneOf(q.report_on, 'report_on', ['booked', 'created']) ?? 'booked'
   const optIn = oneOf(q.marketing_opt_in === true ? 'true' : q.marketing_opt_in === false ? 'false' : q.marketing_opt_in, 'marketing_opt_in', ['true', 'false'])
-  const country = q.country ? String(q.country).trim().toLowerCase() : ''
+  const country = q.country ? String(q.country).trim().toUpperCase() : ''
   const language = q.language ? String(q.language).trim().toLowerCase() : ''
   const search = q.search ? String(q.search).trim().toLowerCase() : ''
-  const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(onDay(r, on), w))
-  /** @type {Map<string, Row[]>} */
-  const booked = new Map()
-  for (const r of picked) booked.set(r.customerId, [...(booked.get(r.customerId) ?? []), r])
-  const everyone = w.from === null && !f.yacht_id && !f.source && !f.user_id && !f.status.length
+  const picked = rows.filter((r) => admits(r, f, 'excluded') && (on === 'created' || inSpan(r.on.created, w)))
+  const booked = groupBy(picked, (r) => r.customerId)
   const list = s.customers
-    .filter((c) => !c.erasedAt && (everyone || booked.has(c.id)))
+    .filter((c) => !c.erasedAt && (on === 'booked' ? booked.has(c.id) : inSpan(c.createdAt ? localDate(c.createdAt, tz) : null, w)))
     .map((c) => {
       const rs = booked.get(c.id) ?? []
       const dates = rs.map((r) => /** @type {string} */ (r.created)).sort()
       const extra = /** @type {any} */ (c)
       return {
         customer_id: c.id,
-        name: c.name,
+        full_name: c.name,
         email: c.email ?? null,
         phone: c.phone ?? null,
         company_name: extra.company ?? null,
+        status: 'active',
         ...optInOf(c),
         postal_code: extra.postalCode ?? null,
         country: extra.country ?? null,
         language: c.language ?? null,
+        customer_since: out(utc(c.createdAt)),
         booking_count: rs.length,
         pax_count: sum(rs.map((r) => r.party)),
         total_booked_cents: sum(rs.map((r) => r.total)),
-        currency: rs[0]?.currency ?? null,
         first_booking_at: out(dates[0] ?? null),
         last_booking_at: out(dates.at(-1) ?? null),
       }
     })
-    .filter((c) => (optIn === null || String(c.marketing_opt_in) === optIn) && (!country || String(c.country ?? '').toLowerCase() === country) && (!language || String(c.language ?? '').toLowerCase() === language) && (!search || [c.name, c.email, c.phone].some((v) => String(v ?? '').toLowerCase().includes(search))))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .filter((c) => (optIn === null || String(c.marketing_opt_in) === optIn) && (!country || String(c.country ?? '').toUpperCase() === country) && (!language || String(c.language ?? '').toLowerCase() === language) && (!search || [c.full_name, c.email, c.phone, c.company_name].some((v) => String(v ?? '').toLowerCase().includes(search))))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name))
   const currency = currencyOf(picked.filter((r) => list.some((c) => c.customer_id === r.customerId)), f)
   const page = paged(list, q)
   return {
     ...frame(s, 'contacts', w, f, 'excluded'),
     report_on: on,
+    contact_details_available: true,
     currency,
     summary: {
       contacts: list.length,
       marketing_opt_in_count: list.filter((c) => c.marketing_opt_in).length,
+      with_email: list.filter((c) => c.email).length,
+      with_phone: list.filter((c) => c.phone).length,
       booking_count: sum(list.map((c) => c.booking_count)),
       pax_count: sum(list.map((c) => c.pax_count)),
       total_booked_cents: sum(list.map((c) => c.total_booked_cents)),
@@ -1620,13 +1700,28 @@ export function contacts(s, q) {
   }
 }
 
-const TYPE_WORDS = { new: 'New', returning: 'Returning', business: 'Business', individual: 'Individual' }
+/** One group's bookings and money, as Customer types and Booking sources give it. @param {Row[]} rs */
+function groupFigures(rs) {
+  const paid = sum(rs.map((r) => r.paid))
+  const fees = -sum(rs.map((r) => r.fees))
+  return {
+    booking_count: rs.length,
+    pax_count: sum(rs.map((r) => r.party)),
+    subtotal_cents: sum(rs.map((r) => r.total - r.tax)),
+    total_tax_cents: sum(rs.map((r) => r.tax)),
+    booking_total_cents: sum(rs.map((r) => r.total)),
+    total_paid_cents: paid,
+    processing_fees_cents: fees,
+    total_paid_after_processing_cents: paid + fees,
+  }
+}
 
 /**
- * GET /customer-types — customers and their bookings by type. Nothing
- * records a customer's type, so it is worked out and the answer says how:
+ * GET /customer-types — customers and their bookings, one row per type and
+ * experience (tour). Nothing records a customer's type, so it is worked out:
  * `new_returning` (returning = booked before the window began) or
- * `business_individual` (a company name on record). One type per customer.
+ * `business_individual` (a company name on record). One type per customer,
+ * so `summary.by_type` counts each of them once.
  *
  * @param {State} s
  * @param {Query} q
@@ -1636,39 +1731,33 @@ export function customerTypes(s, q) {
   const w = span(q, today, 'customer-types')
   const f = scopeOf(q)
   const classification = oneOf(q.classification, 'classification', ['new_returning', 'business_individual']) ?? 'new_returning'
+  const group = oneOf(q.group_by, 'group_by', ['experience', 'item', 'none']) ?? 'experience'
   const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(r.on.created, w))
   const currency = currencyOf(picked, f)
   const typeOf = (/** @type {Row} */ r) => {
     if (classification === 'business_individual') return /** @type {any} */ (r.customer)?.company ? 'business' : 'individual'
-    return w.from !== null && rows.some((x) => x.customerId === r.customerId && x.on.created !== null && x.on.created < /** @type {string} */ (w.from)) ? 'returning' : 'new'
+    return rows.some((x) => x.customerId === r.customerId && x.status !== 'cancelled' && x.on.created !== null && x.on.created < /** @type {string} */ (w.from)) ? 'returning' : 'new'
   }
-  const figures = (/** @type {Row[]} */ rs) => ({
-    customers: new Set(rs.map((r) => r.customerId)).size,
-    booking_count: rs.length,
-    pax_count: sum(rs.map((r) => r.party)),
-    subtotal_cents: sum(rs.map((r) => r.total - r.tax)),
-    tax_cents: sum(rs.map((r) => r.tax)),
-    total_cents: sum(rs.map((r) => r.total)),
-    total_paid_cents: sum(rs.map((r) => r.paid)),
-  })
-  const order = classification === 'business_individual' ? ['business', 'individual'] : ['new', 'returning']
-  const types = order
-    .map((type) => {
-      const rs = picked.filter((r) => typeOf(r) === type)
-      /** @type {Map<string, Row[]>} */
-      const items = new Map()
-      for (const r of rs) items.set(r.offeringId, [...(items.get(r.offeringId) ?? []), r])
-      return { type, label: TYPE_WORDS[/** @type {keyof typeof TYPE_WORDS} */ (type)], ...figures(rs), items: [...items.values()].map((ys) => ({ item: itemName(ys[0]), offering_id: ys[0].offeringId, ...figures(ys) })).sort((a, b) => b.total_cents - a.total_cents) }
-    })
-    .filter((t) => t.booking_count > 0)
-  const page = paged(types, q)
+  const figures = (/** @type {Row[]} */ rs) => ({ customer_count: new Set(rs.map((r) => r.customerId)).size, ...groupFigures(rs) })
+  const keyOf = (/** @type {Row} */ r) => (group === 'none' ? '' : group === 'item' ? r.offeringId : r.tourTypeId)
+  const list = [...groupBy(picked, (r) => `${typeOf(r)}\u0000${keyOf(r)}`).values()]
+    .map((rs) => ({
+      customer_type: typeOf(rs[0]),
+      experience: group === 'none' ? null : rs[0].tour,
+      item: group === 'item' ? itemName(rs[0]) : null,
+      tour_type_id: group === 'none' ? null : rs[0].tourTypeId,
+      offering_id: group === 'item' ? rs[0].offeringId : null,
+      yacht_id: group === 'item' ? rs[0].yachtId : null,
+      ...figures(rs),
+    }))
+    .sort((a, b) => a.customer_type.localeCompare(b.customer_type) || String(a.experience).localeCompare(String(b.experience)) || String(a.item).localeCompare(String(b.item)))
+  const page = paged(list, q)
   return {
     ...frame(s, 'customer-types', w, f, 'excluded'),
     classification,
-    derived: true,
-    derivation: classification === 'business_individual' ? 'Business means a company name is on the customer’s record.' : 'Returning means the customer booked before these dates began.',
+    group_by: group,
     currency,
-    summary: figures(picked),
+    summary: { ...figures(picked), by_type: Object.fromEntries([...groupBy(picked, typeOf)].map(([type, rs]) => [type, figures(rs)])) },
     types: page.rows,
     pagination: page.pagination,
   }
@@ -1677,7 +1766,8 @@ export function customerTypes(s, q) {
 /**
  * GET /booking-sources — online (a guest booking themselves) against direct
  * (everything staff took), or each source, or each booking widget; across
- * the window or by day or month.
+ * the window or by day or month. `label` is the period's, not the row's, and
+ * a row's share is of its own period's bookings.
  *
  * @param {State} s
  * @param {Query} q
@@ -1687,53 +1777,38 @@ export function bookingSources(s, q) {
   const w = span(q, today, 'booking-sources')
   const f = scopeOf(q)
   const group = oneOf(q.group_by, 'group_by', ['channel', 'source', 'widget']) ?? 'channel'
-  const bucket = oneOf(q.time_bucket, 'time_bucket', ['day', 'month'])
+  const bucket = oneOf(q.time_bucket, 'time_bucket', ['none', 'day', 'month']) ?? 'none'
   const picked = rows.filter((r) => admits(r, f, 'excluded') && inSpan(r.on.created, w))
   const currency = currencyOf(picked, f)
   const widgets = new Map((s.widgets ?? []).map((x) => [x.id, x.name]))
   const channelOf = (/** @type {Row} */ r) => (r.seller.kind === 'online' ? 'online' : 'direct')
-  const keyOf = (/** @type {Row} */ r) => (group === 'channel' ? channelOf(r) : group === 'source' ? r.source : (r.widgetId ?? (channelOf(r) === 'online' ? 'none' : 'direct')))
-  /** @type {Map<string, { bucket: string | null, key: string, rs: Row[] }>} */
-  const groups = new Map()
-  for (const r of picked) {
-    const b = bucket ? /** @type {string} */ (r.on.created).slice(0, bucket === 'day' ? 10 : 7) : null
-    const id = `${b ?? ''}\u0000${keyOf(r)}`
-    const g = groups.get(id) ?? { bucket: b, key: keyOf(r), rs: [] }
-    g.rs.push(r)
-    groups.set(id, g)
-  }
-  const figures = (/** @type {Row[]} */ rs) => ({
-    booking_count: rs.length,
-    pax_count: sum(rs.map((r) => r.party)),
-    subtotal_cents: sum(rs.map((r) => r.total - r.tax)),
-    tax_cents: sum(rs.map((r) => r.tax)),
-    total_cents: sum(rs.map((r) => r.total)),
-    total_paid_cents: sum(rs.map((r) => r.paid)),
-    processing_fees_cents: -sum(rs.map((r) => r.fees)),
-    percent_of_bookings: picked.length ? Math.round((rs.length / picked.length) * 10000) / 100 : 0,
-  })
-  const label = (/** @type {string} */ key) => (group === 'channel' ? (key === 'online' ? 'Online' : 'Direct') : group === 'widget' ? (key === 'none' ? 'Online, no widget recorded' : key === 'direct' ? 'Direct' : (widgets.get(key) ?? key)) : key)
-  const list = [...groups.values()]
-    .map((g) => ({
-      ...(bucket ? { bucket: g.bucket } : {}),
-      [group]: g.key,
-      channel: group === 'channel' ? g.key : channelOf(g.rs[0]),
-      ...(group === 'widget' && g.key !== 'none' && g.key !== 'direct' ? { widget_id: g.key, widget_name: widgets.get(g.key) ?? null } : {}),
-      label: label(g.key),
-      ...figures(g.rs),
-    }))
-    .sort((a, b) => String(a.bucket ?? '').localeCompare(String(b.bucket ?? '')) || b.booking_count - a.booking_count || a.label.localeCompare(b.label))
-  const of = (/** @type {'online' | 'direct'} */ c) => {
-    const rs = picked.filter((r) => channelOf(r) === c)
-    return { booking_count: rs.length, total_cents: sum(rs.map((r) => r.total)) }
-  }
+  const periodOf = (/** @type {Row} */ r) => (bucket === 'none' ? null : /** @type {string} */ (r.on.created).slice(0, bucket === 'day' ? 10 : 7))
+  const keyOf = (/** @type {Row} */ r) => (group === 'channel' ? '' : group === 'source' ? r.source : (r.widgetId ?? ''))
+  const perPeriod = groupBy(picked, (r) => String(periodOf(r)))
+  const list = [...groupBy(picked, (r) => [periodOf(r) ?? '', channelOf(r), keyOf(r)].join('\u0000'))]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, rs]) => {
+      const lead = rs[0]
+      const period = periodOf(lead)
+      return {
+        bucket: period,
+        label: period === null ? null : bucket === 'day' ? dayLabel(period) : monthLabel(period),
+        channel: channelOf(lead),
+        channel_label: channelOf(lead) === 'online' ? 'Online' : 'Direct',
+        source: group === 'source' ? lead.source : null,
+        widget_id: group === 'widget' ? lead.widgetId : null,
+        widget: group !== 'widget' ? null : lead.widgetId ? (widgets.get(lead.widgetId) ?? '(deleted widget)') : 'No widget',
+        ...groupFigures(rs),
+        percent_of_bookings: Math.round((rs.length / (perPeriod.get(String(period))?.length ?? 1)) * 10000) / 100,
+      }
+    })
   const page = paged(list, q)
   return {
     ...frame(s, 'booking-sources', w, f, 'excluded'),
     group_by: group,
     time_bucket: bucket,
     currency,
-    summary: { ...figures(picked), by_channel: { online: of('online'), direct: of('direct') } },
+    summary: { ...groupFigures(picked), by_channel: { online: groupFigures(picked.filter((r) => channelOf(r) === 'online')), direct: groupFigures(picked.filter((r) => channelOf(r) === 'direct')) } },
     sources: page.rows,
     pagination: page.pagination,
   }
@@ -1746,11 +1821,13 @@ export function bookingSources(s, q) {
 /**
  * @typedef {{
  *   id: string, provider: string, provider_payout_id: string, payout_date: string, currency: string,
- *   amount_cents: number, status: 'recorded' | 'voided', note: string | null,
+ *   amount_cents: number, status: 'paid' | 'pending' | 'failed' | 'voided', note: string | null,
  *   payment_ids: string[], refund_ids: string[],
- *   created_at: string, created_by: string | null, voided_at: string | null, void_reason: string | null,
+ *   created_at: string, recorded_by: string | null,
  * }} PayoutRecord
  */
+
+const PAYOUT_STATUS = ['paid', 'pending', 'failed']
 
 /**
  * Every payment and refund on the ledger, by id: what a payout can cover.
@@ -1765,15 +1842,14 @@ function ledgerOf(s) {
         kind: /** @type {'payment' | 'refund'} */ (t.side),
         id: t.id,
         booking_id: t.r.id,
-        reference: t.r.id,
-        customer_name: t.r.customerName,
-        at: out(t.at),
+        customer_id: t.r.customerId,
+        at: t.at,
         day: t.day,
         amount_cents: t.amount,
         processing_fee_cents: -t.fee,
         tax_cents: Math.round(taxShare(t)),
         method: t.side === 'payment' ? (t.r.payments.find((p) => p.id === t.id)?.method ?? null) : null,
-        provider_reference: (t.side === 'payment' ? t.r.payments : t.r.refunds).find((p) => p.id === t.id)?.reference ?? null,
+        reference: (t.side === 'payment' ? t.r.payments : t.r.refunds).find((p) => p.id === t.id)?.reference ?? null,
         currency: t.r.currency,
       },
     ]),
@@ -1794,7 +1870,7 @@ function ledgerOf(s) {
  */
 export function seedPayouts(s) {
   const ledger = [...ledgerOf(s).values()]
-  const byRef = new Map(ledger.filter((x) => x.provider_reference).map((x) => [x.provider_reference, x]))
+  const byRef = new Map(ledger.filter((x) => x.reference).map((x) => [x.reference, x]))
   const expected = new Map(expectedPayouts({ bookings: s.bookings, disputes: s.disputes ?? [], orphans: s.orphanedPayments ?? [] }, s.workspace.timezone).map((d) => [d.date, d]))
   return (s.payouts ?? []).map((p) => {
     const d = expected.get(p.arrivedOn)
@@ -1803,24 +1879,25 @@ export function seedPayouts(s) {
       id: `payout-${p.id}`,
       provider: 'stripe',
       provider_payout_id: p.id,
-      payout_date: p.arrivedOn,
+      payout_date: zonedInstant(p.arrivedOn, '12:00', s.workspace.timezone),
       currency: 'usd',
       amount_cents: p.amount.amount_cents,
-      status: /** @type {const} */ ('recorded'),
+      status: /** @type {const} */ ('paid'),
       note: 'Typed in from the Stripe payout report.',
       payment_ids: covers.filter((x) => x.kind === 'payment').map((x) => x.id),
       refund_ids: covers.filter((x) => x.kind === 'refund').map((x) => x.id),
       created_at: out(utc(`${p.arrivedOn}T13:00:00Z`)) ?? '',
-      created_by: 'u-omar',
-      voided_at: null,
-      void_reason: null,
+      recorded_by: 'u-omar',
     }
   })
 }
 
-/** A payout's figures from the ledger rows it covers. @param {PayoutRecord} p @param {Map<string, LedgerItem>} ledger */
-function payoutFigures(p, ledger) {
-  const items = [...p.payment_ids, ...p.refund_ids].map((id) => ledger.get(id)).filter((x) => x !== undefined)
+/** The ledger rows a payout covers. @param {PayoutRecord} p @param {Map<string, LedgerItem>} ledger */
+const coveredBy = (p, ledger) => [...p.payment_ids, ...p.refund_ids].map((id) => ledger.get(id)).filter((x) => x !== undefined)
+
+/** A payout as the report lists it. @param {PayoutRecord} p @param {Map<string, LedgerItem>} ledger @param {string} tz */
+function payoutRow(p, ledger, tz) {
+  const items = coveredBy(p, ledger)
   const pays = items.filter((x) => x.kind === 'payment')
   const backs = items.filter((x) => x.kind === 'refund')
   const gross = sum(pays.map((x) => x.amount_cents))
@@ -1828,99 +1905,159 @@ function payoutFigures(p, ledger) {
   const fees = sum(items.map((x) => x.processing_fee_cents))
   const computed = gross + refunds + fees
   return {
-    items,
-    figures: {
-      payment_count: pays.length,
-      refund_count: backs.length,
-      gross_payment_cents: gross,
-      gross_refund_cents: refunds,
-      tax_paid_cents: sum(items.map((x) => x.tax_cents)),
-      processing_fees_cents: fees,
-      computed_net_cents: computed,
-      net_payout_cents: p.amount_cents,
-      difference_cents: p.amount_cents - computed,
-    },
+    // The provider's own id; `id` is the record's, which the endpoints take.
+    payout_id: p.provider_payout_id,
+    id: p.id,
+    provider: p.provider,
+    status: p.status,
+    payout_date: out(utc(p.payout_date)),
+    payout_date_local: localIso(p.payout_date, tz),
+    currency: p.currency,
+    gross_payment_cents: gross,
+    refund_cents: refunds,
+    tax_paid_cents: sum(items.map((x) => x.tax_cents)),
+    processing_fees_cents: fees,
+    net_payout_cents: p.amount_cents,
+    computed_net_cents: computed,
+    difference_cents: p.amount_cents - computed,
+    payment_count: pays.length,
+    refund_count: backs.length,
+    note: p.note,
+    has_items: items.length > 0,
   }
 }
 
-/** A payout as the report lists it. @param {PayoutRecord} p @param {Map<string, LedgerItem>} ledger */
-const payoutRow = (p, ledger) => ({ payout_id: p.id, provider: p.provider, provider_payout_id: p.provider_payout_id, payout_date: p.payout_date, status: p.status, currency: p.currency, note: p.note, ...payoutFigures(p, ledger).figures })
+/** @typedef {ReturnType<typeof payoutRow>} PayoutRow */
+
+/** Payouts added up. Only the paid ones count towards what was paid out. @param {PayoutRow[]} xs */
+function payoutTotals(xs) {
+  const paid = xs.filter((x) => x.status === 'paid')
+  const all = (/** @type {'gross_payment_cents' | 'refund_cents' | 'tax_paid_cents' | 'processing_fees_cents' | 'computed_net_cents' | 'payment_count' | 'refund_count'} */ k) => sum(xs.map((x) => x[k]))
+  return {
+    payout_count: xs.length,
+    gross_payment_cents: all('gross_payment_cents'),
+    refund_cents: all('refund_cents'),
+    tax_paid_cents: all('tax_paid_cents'),
+    processing_fees_cents: all('processing_fees_cents'),
+    computed_net_cents: all('computed_net_cents'),
+    payment_count: all('payment_count'),
+    refund_count: all('refund_count'),
+    net_payout_cents: sum(paid.map((x) => x.net_payout_cents)),
+    difference_cents: sum(paid.map((x) => x.difference_cents)),
+  }
+}
 
 /**
  * GET /payouts — only payouts on record, each with the provider's own id:
  * what its payments, refunds, tax and fees come to on the ledger, beside
- * what the provider actually paid, and the difference. Payments and refunds
- * no payout covers are listed as unsettled. The booking filters don't apply.
+ * what the provider actually paid, and the difference. Voided ones never
+ * appear. What no payout covers is `unsettled`, as totals: the service
+ * doesn't list those payments. The booking filters don't apply.
  *
  * @param {State} s
  * @param {PayoutRecord[]} recorded
  * @param {Query} q
  */
 export function payouts(s, recorded, q) {
-  const { today } = context(s)
+  const { today, tz } = context(s)
   const w = span(q, today, 'payouts')
   const f = scopeOf({ currency: q.currency })
   const provider = q.provider ? String(q.provider).toLowerCase() : null
-  const status = oneOf(q.status, 'status', ['recorded', 'voided']) ?? 'recorded'
+  const status = oneOf(q.status, 'status', PAYOUT_STATUS)
   const group = oneOf(q.group_by, 'group_by', ['payout', 'day', 'month']) ?? 'payout'
   const ledger = ledgerOf(s)
-  const picked = recorded
-    .filter((p) => p.status === status && (!provider || p.provider === provider) && (!f.currency || p.currency === f.currency) && inSpan(p.payout_date, w))
-    .sort((a, b) => b.payout_date.localeCompare(a.payout_date) || a.provider_payout_id.localeCompare(b.provider_payout_id))
+  const onRecord = recorded.filter((p) => p.status !== 'voided')
+  const picked = onRecord
+    .filter((p) => (!status || p.status === status) && (!provider || p.provider === provider) && (!f.currency || p.currency === f.currency) && inSpan(localDate(p.payout_date, tz), w))
+    .sort((a, b) => b.payout_date.localeCompare(a.payout_date) || a.id.localeCompare(b.id))
   const currency = currencyOf(picked, f)
-  const list = picked.map((p) => payoutRow(p, ledger))
-  const settled = new Set(recorded.filter((p) => p.status === 'recorded').flatMap((p) => [...p.payment_ids, ...p.refund_ids]))
-  const open = [...ledger.values()].filter((x) => !settled.has(x.id) && inSpan(x.day, w) && (!f.currency || x.currency === f.currency)).sort((a, b) => String(a.at).localeCompare(String(b.at)))
-  const figureKeys = /** @type {const} */ (['payment_count', 'refund_count', 'gross_payment_cents', 'gross_refund_cents', 'tax_paid_cents', 'processing_fees_cents', 'computed_net_cents', 'net_payout_cents', 'difference_cents'])
-  const totals = (/** @type {typeof list} */ xs) => Object.fromEntries(figureKeys.map((k) => [k, sum(xs.map((x) => x[k]))]))
-  const buckets =
+  const list = picked.map((p) => payoutRow(p, ledger, tz))
+  const settled = new Set(onRecord.flatMap((p) => [...p.payment_ids, ...p.refund_ids]))
+  const open = [...ledger.values()].filter((x) => !settled.has(x.id) && inSpan(x.day, w) && (!f.currency || x.currency === f.currency))
+  const rows =
     group === 'payout'
-      ? null
-      : [...groupBy(list, (x) => x.payout_date.slice(0, group === 'day' ? 10 : 7)).entries()]
-          .sort(([a], [b]) => b.localeCompare(a))
-          .map(([key, xs]) => ({ bucket: key, label: group === 'day' ? dayLabel(key) : monthLabel(key), payout_count: xs.length, ...totals(xs) }))
-  const page = paged(list, q)
-  const unsettledPays = open.filter((x) => x.kind === 'payment')
-  const unsettledBacks = open.filter((x) => x.kind === 'refund')
+      ? list
+      : [...groupBy(list, (x) => String(x.payout_date_local).slice(0, group === 'day' ? 10 : 7))].sort(([a], [b]) => b.localeCompare(a)).map(([key, xs]) => ({ bucket: key, label: group === 'day' ? dayLabel(key) : monthLabel(key), currency: xs[0].currency, ...payoutTotals(xs) }))
+  const page = paged(/** @type {any[]} */ (rows), q)
+  const openPays = open.filter((x) => x.kind === 'payment')
+  const openBacks = open.filter((x) => x.kind === 'refund')
+  const openFees = sum(open.map((x) => x.processing_fee_cents))
   return {
     ...frame(s, 'payouts', w, f, 'included'),
-    provider,
-    status,
     group_by: group,
+    report_on: 'payout_date',
+    payout_records_available: true,
     currency,
     summary: {
-      payout_count: list.length,
-      ...totals(list),
-      unsettled_count: open.length,
-      unsettled_net_cents: sum(open.map((x) => x.amount_cents + x.processing_fee_cents)),
+      ...payoutTotals(list),
+      by_status: Object.fromEntries(
+        PAYOUT_STATUS.map((k) => {
+          const xs = list.filter((x) => x.status === k)
+          return [k, { count: xs.length, net_payout_cents: sum(xs.map((x) => x.net_payout_cents)) }]
+        }),
+      ),
+    },
+    unsettled: {
+      payment_count: openPays.length,
+      refund_count: openBacks.length,
+      gross_payment_cents: sum(openPays.map((x) => x.amount_cents)),
+      refund_cents: sum(openBacks.map((x) => x.amount_cents)),
+      processing_fees_cents: openFees,
+      net_cents: sum(open.map((x) => x.amount_cents)) + openFees,
+      note: 'Recorded in the ledger but not in any payout: not yet paid out.',
     },
     payouts: page.rows,
-    ...(buckets ? { [group]: buckets } : {}),
-    unsettled: {
-      payment_count: unsettledPays.length,
-      refund_count: unsettledBacks.length,
-      gross_payment_cents: sum(unsettledPays.map((x) => x.amount_cents)),
-      gross_refund_cents: sum(unsettledBacks.map((x) => x.amount_cents)),
-      processing_fees_cents: sum(open.map((x) => x.processing_fee_cents)),
-      net_cents: sum(open.map((x) => x.amount_cents + x.processing_fee_cents)),
-      items: open,
-    },
     pagination: page.pagination,
   }
 }
 
-/** GET /v2/admin/payouts/{id} @param {State} s @param {PayoutRecord[]} recorded @param {string} id */
+/** GET /v2/admin/payouts/{id} — the record, and the payments and refunds it covers. @param {State} s @param {PayoutRecord[]} recorded @param {string} id */
 export function payoutDetail(s, recorded, id) {
   const p = recorded.find((x) => x.id === id)
-  if (!p) throw new Refusal(404, 'NOT_FOUND', 'That payout isn’t on record.')
-  const { items, figures } = payoutFigures(p, ledgerOf(s))
-  return { ...p, ...figures, items }
+  if (!p) throw new Refusal(404, 'PAYOUT_NOT_FOUND', 'Payout not found.')
+  const items = coveredBy(p, ledgerOf(s))
+  // Here amounts and fees are both positive: which list one is in says which way it went.
+  const line = (/** @type {LedgerItem} */ x) => ({ id: x.id, booking_id: x.booking_id, amount_cents: Math.abs(x.amount_cents), processing_fee_cents: Math.abs(x.processing_fee_cents), at: out(x.at) })
+  return {
+    id: p.id,
+    provider: p.provider,
+    provider_payout_id: p.provider_payout_id,
+    payout_date: out(utc(p.payout_date)),
+    currency: p.currency,
+    amount_cents: p.amount_cents,
+    status: p.status,
+    note: p.note,
+    recorded_by: p.recorded_by,
+    created_at: p.created_at,
+    payments: items.filter((x) => x.kind === 'payment').map(line),
+    refunds: items.filter((x) => x.kind === 'refund').map(line),
+  }
+}
+
+/**
+ * GET /v2/payments — payments on the ledger, newest first, by when the money
+ * came in. It doesn't say which are in a payout already, and it has no
+ * refunds.
+ *
+ * @param {State} s
+ * @param {Query} q
+ */
+export function ledgerPayments(s, q) {
+  const from = q.date_from ? Date.parse(q.date_from) : -Infinity
+  const to = q.date_to ? Date.parse(q.date_to) : Infinity
+  return {
+    payments: [...ledgerOf(s).values()]
+      .filter((x) => x.kind === 'payment' && Date.parse(x.at) >= from && Date.parse(x.at) < to)
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id))
+      .slice(0, Number(q.limit) || 100)
+      .map((x) => ({ id: x.id, booking_id: x.booking_id, customer_id: x.customer_id, amount_cents: x.amount_cents, processing_fee_cents: Math.abs(x.processing_fee_cents), currency: x.currency, method: x.method, reference: x.reference, status: 'recorded', received_at: out(x.at) })),
+  }
 }
 
 /**
  * POST /v2/admin/payouts — a payout typed in from a provider's statement.
- * The provider's own payout id is required and never made up; a payment or
- * refund can be in one payout at most.
+ * The provider's own payout id is required, never made up, and never used
+ * twice, voided or not. A payment or refund can be in one payout at most.
  *
  * @param {State} s
  * @param {PayoutRecord[]} recorded
@@ -1936,57 +2073,50 @@ export function recordPayout(s, recorded, body, by, now) {
   if (!text(body.provider)) fields.provider = 'Field required'
   if (!text(body.provider_payout_id)) fields.provider_payout_id = 'Field required'
   else if (text(body.provider_payout_id).length > 128) fields.provider_payout_id = 'String should have at most 128 characters'
-  if (!DATE.test(text(body.payout_date))) fields.payout_date = 'Input should be a valid date'
+  if (Number.isNaN(Date.parse(text(body.payout_date)))) fields.payout_date = 'Input should be a valid datetime'
+  else if (!/(Z|[+-]\d{2}:\d{2})$/.test(text(body.payout_date))) fields.payout_date = 'timestamps must include a timezone offset (e.g. 2026-08-14T13:00:00Z)'
   if (!Number.isInteger(body.amount_cents)) fields.amount_cents = 'Input should be a valid integer'
-  if (body.currency !== undefined && !/^[a-z]{3}$/i.test(text(body.currency))) fields.currency = 'String should have 3 characters'
-  const ids = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.map(String) : [])
-  const ledger = ledgerOf(s)
-  const paymentIds = ids(body.payment_ids)
-  const refundIds = ids(body.refund_ids)
-  if (paymentIds.some((id) => ledger.get(id)?.kind !== 'payment')) fields.payment_ids = 'Every id must be a payment on the ledger'
-  if (refundIds.some((id) => ledger.get(id)?.kind !== 'refund')) fields.refund_ids = 'Every id must be a refund on the ledger'
+  if (!/^[a-z]{3}$/i.test(text(body.currency))) fields.currency = 'String should have 3 characters'
   const names = Object.keys(fields)
   if (names.length) throw new Refusal(422, 'VALIDATION_FAILED', `Check ${names[0].replaceAll('_', ' ')}: ${fields[names[0]].toLowerCase()}${names.length > 1 ? ` (and ${names.length - 1} more)` : ''}.`, { fields })
-  const provider = text(body.provider).toLowerCase()
-  const live = recorded.filter((p) => p.status === 'recorded')
-  if (live.some((p) => p.provider === provider && p.provider_payout_id === text(body.provider_payout_id))) {
-    throw new Refusal(409, 'PAYOUT_CONFLICT', `Payout ${text(body.provider_payout_id)} from ${provider} is already on record.`)
+  const ids = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.map(String) : [])
+  const ledger = ledgerOf(s)
+  const wanted = { payment: ids(body.payment_ids), refund: ids(body.refund_ids) }
+  for (const kind of /** @type {const} */ (['payment', 'refund'])) {
+    const missing = wanted[kind].filter((id) => ledger.get(id)?.kind !== kind)
+    if (missing.length) throw new Refusal(400, 'VALIDATION_FAILED', `These ${kind}s are not on record for this company: ${missing.join(', ')}.`)
+    const taken = wanted[kind].flatMap((id) => recorded.filter((p) => p.status !== 'voided' && (p.payment_ids.includes(id) || p.refund_ids.includes(id))).map((p) => ({ id, payout_id: p.id })))
+    if (taken.length) throw new Refusal(409, 'PAYOUT_CONFLICT', `These ${kind}s are already in a payout.`, { problem: { items: taken.slice(0, 10) } })
   }
-  const taken = [...paymentIds, ...refundIds].filter((id) => live.some((p) => p.payment_ids.includes(id) || p.refund_ids.includes(id)))
-  if (taken.length) throw new Refusal(409, 'ALREADY_IN_PAYOUT', `${taken.length === 1 ? 'One of those payments is' : `${taken.length} of those payments are`} already in another payout. A payment can be in one payout at most.`, { problem: { ids: taken } })
+  const provider = text(body.provider).toLowerCase()
+  if (recorded.some((p) => p.provider === provider && p.provider_payout_id === text(body.provider_payout_id))) throw new Refusal(409, 'PAYOUT_CONFLICT', 'This payout is already recorded.', { problem: { provider, provider_payout_id: text(body.provider_payout_id) } })
   return {
     id: `payout-${now.replace(/\D/g, '').slice(0, 14)}-${recorded.length + 1}`,
     provider,
     provider_payout_id: text(body.provider_payout_id),
-    payout_date: text(body.payout_date),
-    currency: text(body.currency || 'usd').toLowerCase(),
+    payout_date: new Date(body.payout_date).toISOString(),
+    currency: text(body.currency).toLowerCase(),
     amount_cents: body.amount_cents,
-    status: 'recorded',
+    status: 'paid',
     note: text(body.note) || null,
-    payment_ids: paymentIds,
-    refund_ids: refundIds,
+    payment_ids: wanted.payment,
+    refund_ids: wanted.refund,
     created_at: out(utc(now)) ?? now,
-    created_by: by,
-    voided_at: null,
-    void_reason: null,
+    recorded_by: by,
   }
 }
 
 /**
- * POST /v2/admin/payouts/{id}/void — a payout entered in error, released:
- * the row stays, with its reason, and its payments are unsettled again.
+ * POST /v2/admin/payouts/{id}/void — a payout entered in error: the record
+ * stays, out of the report, and its payments are unsettled again. It takes no
+ * reason, and voiding twice is harmless.
  *
  * @param {PayoutRecord[]} recorded
  * @param {string} id
- * @param {Record<string, any>} body
- * @param {string} now
  * @returns {PayoutRecord}
  */
-export function voidPayout(recorded, id, body, now) {
+export function voidPayout(recorded, id) {
   const p = recorded.find((x) => x.id === id)
-  if (!p) throw new Refusal(404, 'NOT_FOUND', 'That payout isn’t on record.')
-  const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
-  if (!reason) throw new Refusal(422, 'VALIDATION_FAILED', 'Check reason: field required.', { fields: { reason: 'Field required' } })
-  if (p.status === 'voided') throw new Refusal(409, 'PAYOUT_VOIDED', 'That payout was already voided.')
-  return { ...p, status: 'voided', voided_at: out(utc(now)) ?? now, void_reason: reason }
+  if (!p) throw new Refusal(404, 'PAYOUT_NOT_FOUND', 'Payout not found.')
+  return { ...p, status: 'voided', payment_ids: [], refund_ids: [] }
 }

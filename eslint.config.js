@@ -19,4 +19,9 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  {
+    // What runs on the host rather than in the browser.
+    files: ['api/**/*.js', 'server/**/*.js', 'middleware.js'],
+    languageOptions: { globals: globals.node },
+  },
 ])

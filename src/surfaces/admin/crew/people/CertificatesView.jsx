@@ -7,8 +7,10 @@ import { StatusBadge } from '../../../../components/StatusBadge'
 import { certificateRows } from '../../../../domain/crewViews'
 import { NEVER } from '../../../../domain/crew'
 import { formatCalendarDate } from '../../../../domain/time'
+import { canStore } from '../../../../api/source'
 import { cx } from '../../../../lib/cx'
 import { liveParams } from '../../../../lib/url'
+import { BookingLink } from '../../../../components/BookingLink'
 
 const FILTERS = [
   { key: 'attention', label: 'Needs attention', test: (/** @type {string} */ k) => k !== 'valid' },
@@ -77,9 +79,11 @@ export function CertificatesView({ state }) {
                   </Td>
                   <Td className="min-w-[200px]">
                     {kind.label}
-                    <CellSub>
-                      {cert.number} · {cert.issuer}
-                    </CellSub>
+                    {canStore('certificateNumbers') && (
+                      <CellSub>
+                        {cert.number} · {cert.issuer}
+                      </CellSub>
+                    )}
                   </Td>
                   <Td className="whitespace-nowrap">
                     <span className={cx(status.key === 'expired' && 'text-status-critical-fg', (status.key === 'd7' || status.key === 'd30') && 'text-status-warning-fg')}>
@@ -97,9 +101,9 @@ export function CertificatesView({ state }) {
                         {affected.map((b, i) => (
                           <span key={b.id}>
                             {i > 0 && ', '}
-                            <Link to={`/bookings/${b.id}/crew`} className="font-medium underline-offset-2 hover:underline">
+                            <BookingLink bookingId={b.id} tab="crew" className="font-medium underline-offset-2 hover:underline">
                               {b.id}
-                            </Link>
+                            </BookingLink>
                           </span>
                         ))}{' '}
                         — replace them, or renew it first

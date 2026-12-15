@@ -6,6 +6,7 @@ import { Notice } from '../../../ui/Notice'
 import { ChoiceCards, Field, Input, Select } from '../../../ui/Field'
 import { useToast } from '../../../hooks/useToast'
 import { saveBranding } from '../../../api/settings'
+import { CONNECTED } from '../../../api/source'
 import { BUTTON_STYLES, FONTS, contrast, isHex, platformHost, textOn } from '../../../domain/settings'
 
 /**
@@ -112,7 +113,8 @@ export function BrandingView({ state }) {
       <div className="sticky top-4 grid gap-2">
         <p className="text-[13px] text-muted">Live preview · {platformHost(state)}</p>
         <WidgetPreview branding={b} company={state.workspace.company} holdMinutes={state.workspace.scheduling.holdMinutes} taxIncluded={state.workspace.taxDisplay === 'inclusive'} />
-        <EmbedCode host={platformHost(state)} />
+        {/* The older widget's code. Connected, each widget has its own, on Book buttons & embeds. */}
+        {!CONNECTED && <EmbedCode host={platformHost(state)} />}
       </div>
     </div>
   )

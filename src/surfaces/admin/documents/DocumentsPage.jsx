@@ -21,6 +21,7 @@ import { DOCUMENT_KINDS, SIGNED_VIA, draftVersion, publishedVersion, requirement
 import { formatCalendarDate, formatDateTime, relativeDay } from '../../../domain/time'
 import { liveParams } from '../../../lib/url'
 import { documentPermissions } from './permissions'
+import { BookingLink } from '../../../components/BookingLink'
 
 const VIEWS = [
   { path: '', label: 'Templates' },
@@ -255,9 +256,9 @@ function QueueView({ state, queue, canResend }) {
           {queue.map((x) => (
             <tr key={x.booking.id}>
               <Td>
-                <Link to={`/bookings/${x.booking.id}/documents`} className="font-medium text-accent hover:underline">
+                <BookingLink bookingId={x.booking.id} tab="documents" className="font-medium text-accent hover:underline">
                   {x.booking.id}
-                </Link>
+                </BookingLink>
                 <CellSub>{x.contact?.name}</CellSub>
               </Td>
               <Td className="whitespace-nowrap">
@@ -277,7 +278,7 @@ function QueueView({ state, queue, canResend }) {
               </Td>
               <Td align="right">
                 {CONNECTED ? (
-                  <Button as={Link} to={`/bookings/${x.booking.id}/documents`} size="small">
+                  <Button as={BookingLink} bookingId={x.booking.id} tab="documents" size="small">
                     Open
                   </Button>
                 ) : x.date === today ? (
@@ -360,16 +361,22 @@ function SignedView({ state, rows }) {
                 </Td>
                 <Td>{r.signer}</Td>
                 <Td>
-                  <Link to={`/bookings/${r.booking.id}/documents`} className="font-medium text-accent hover:underline">
+                  <BookingLink bookingId={r.booking.id} tab="documents" className="font-medium text-accent hover:underline">
                     {r.booking.id}
-                  </Link>
+                  </BookingLink>
                   <CellSub>{r.who}</CellSub>
                 </Td>
                 <Td className="font-mono text-xs text-ink-soft">{r.fingerprint ?? '—'}</Td>
                 <Td align="right">
-                  <Button as={Link} to={'api' in r ? `/bookings/${r.booking.id}/documents` : `/documents/signed/${r.booking.id}/${r.docKey}`} size="small">
-                    View copy
-                  </Button>
+                  {'api' in r ? (
+                    <Button as={BookingLink} bookingId={r.booking.id} tab="documents" size="small">
+                      View copy
+                    </Button>
+                  ) : (
+                    <Button as={Link} to={`/documents/signed/${r.booking.id}/${r.docKey}`} size="small">
+                      View copy
+                    </Button>
+                  )}
                 </Td>
               </tr>
             ))}

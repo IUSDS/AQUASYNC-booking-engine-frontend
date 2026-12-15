@@ -1,0 +1,9 @@
+# What a deploy from this folder (`vercel`) leaves behind. None of it is needed to build.
+.claude
+.env.local
+.env.*.local
+UpdatedUI
+dist
+e2e
+integration
+projectDetails

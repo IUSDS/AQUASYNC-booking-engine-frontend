@@ -7,7 +7,7 @@ import { addDays, addMinutes, apiInstant, formatCalendarDate, localDate, zonedIn
 import { del, get, patch, post, put, request } from './http'
 import { deleteRow } from './deleting'
 import { fileProblem, form } from './gallery'
-import { CONNECTED } from './source'
+import { CONNECTED, canStore, uploadLimit } from './source'
 import { slug, uniqueId } from '../lib/ids'
 import { listJoin } from '../lib/text'
 
@@ -107,7 +107,7 @@ const kindOut = (kind) => API_KIND_CODES[kind] ?? (CERTIFICATE_KINDS[kind] ? kin
 
 /** What a certificate's file can be, as the API takes it. */
 const CERT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
-const CERT_FILE_MAX_MB = 25
+const CERT_FILE_MAX_MB = uploadLimit(25)
 
 /** @param {any} block */
 const fileFromApi = (block) => (block?.has_file ? { name: block.filename ?? 'Document', type: block.content_type ?? '', size: block.byte_size ?? 0 } : null)
@@ -132,8 +132,8 @@ const rankIn = (p) => Math.min(5, Math.max(1, Number(p) || 1))
 const certificateFromApi = (c) => ({
   id: c.id,
   kind: kindIn(c.kind),
-  number: c.reference ?? '',
-  issuer: c.issuing_body ?? '',
+  number: '',
+  issuer: '',
   issuedOn: c.issued_at ?? '',
   expiresOn: c.expires_at ?? NEVER,
 })
@@ -393,7 +393,7 @@ export async function saveCertificate(crewId, certId, input, file = null) {
   const strict = Boolean(known) && !known.papers
   const lapses = kindExpires(kind)
   const expiresOn = lapses ? input.expiresOn : ''
-  if (strict && !input.number.trim()) return fail('Enter the certificate or licence number.')
+  if (strict && canStore('certificateNumbers') && !input.number.trim()) return fail('Enter the certificate or licence number.')
   if (strict && (!isDate(input.issuedOn) || !isDate(input.expiresOn))) return fail('Enter the issue and expiry dates.')
   if (known && lapses && !isDate(expiresOn)) return fail(`Enter the date the ${known.label} expires.`)
   if (input.issuedOn && !isDate(input.issuedOn)) return fail('Enter the issue date as a date.')
@@ -411,7 +411,7 @@ export async function saveCertificate(crewId, certId, input, file = null) {
 
   if (CONNECTED) {
     const body = Object.fromEntries(
-      Object.entries({ kind: kindOut(record.kind), reference: record.number, issuing_body: record.issuer, issued_at: record.issuedOn || null, expires_at: expiresOn || null }).filter(([, v]) => v !== null),
+      Object.entries({ kind: kindOut(record.kind), issued_at: record.issuedOn || null, expires_at: expiresOn || null }).filter(([, v]) => v !== null),
     )
     // The console's role certificates ground the person when they lapse; for the API's own kinds its list decides.
     const mandatory = strict ? { is_mandatory: true } : {}
@@ -423,7 +423,7 @@ export async function saveCertificate(crewId, certId, input, file = null) {
       return { ok: true }
     }
     /** @type {Record<string, unknown>} */
-    const was = current ? { kind: kindOut(current.kind), reference: current.number, issuing_body: current.issuer, issued_at: current.issuedOn || undefined, expires_at: current.expiresOn === NEVER ? undefined : current.expiresOn } : {}
+    const was = current ? { kind: kindOut(current.kind), issued_at: current.issuedOn || undefined, expires_at: current.expiresOn === NEVER ? undefined : current.expiresOn } : {}
     const changes = current ? Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== was[k])) : { ...body, ...mandatory }
     if (!current || Object.keys(changes).length) {
       const saved = current ? await patch(`${CREW}/${crewId}/certifications/${current.id}`, changes) : await post(`${CREW}/${crewId}/certifications`, changes)

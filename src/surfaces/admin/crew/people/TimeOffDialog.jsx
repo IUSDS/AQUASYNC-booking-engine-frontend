@@ -5,6 +5,7 @@ import { Checkbox, Field, Input, Select, Textarea } from '../../../../ui/Field'
 import { Notice } from '../../../../ui/Notice'
 import { API_KIND_CODES, CERTIFICATE_KINDS, NEVER, UNAVAILABILITY_KINDS, kindExpires } from '../../../../domain/crew'
 import { addUnavailability, saveCertificate, updateUnavailability } from '../../../../api/crew'
+import { canStore, uploadLimit } from '../../../../api/source'
 
 /**
  * Record time away, or change a stretch already recorded (`away`). If it
@@ -261,12 +262,16 @@ export function CertificateDialog({ person, cert, today, kinds = [], onClose, on
           <p className="-mt-2 text-xs text-muted">{known?.note ?? (fromThem ? (fromThem.expires ? 'Listed by the booking service.' : 'Listed by the booking service. It never expires.') : '')}</p>
         )}
         <div className="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1">
-          <Field label="Number" required={strict} hint={strict ? undefined : 'Optional.'}>
-            <Input value={number} onChange={(e) => touch(() => setNumber(e.target.value))} />
-          </Field>
-          <Field label="Issued by">
-            <Input value={issuer} onChange={(e) => touch(() => setIssuer(e.target.value))} placeholder="U.S. Coast Guard NMC" />
-          </Field>
+          {canStore('certificateNumbers') && (
+            <>
+              <Field label="Number" required={strict} hint={strict ? undefined : 'Optional.'}>
+                <Input value={number} onChange={(e) => touch(() => setNumber(e.target.value))} />
+              </Field>
+              <Field label="Issued by">
+                <Input value={issuer} onChange={(e) => touch(() => setIssuer(e.target.value))} placeholder="U.S. Coast Guard NMC" />
+              </Field>
+            </>
+          )}
           <Field label="Issued" required={strict} hint={strict ? undefined : 'Optional.'}>
             <Input type="date" value={issuedOn} onChange={(e) => touch(() => setIssuedOn(e.target.value))} />
           </Field>
@@ -278,7 +283,7 @@ export function CertificateDialog({ person, cert, today, kinds = [], onClose, on
             <p className="self-end pb-2 text-[13px] text-muted">It never expires, and doesn’t decide what they can crew.</p>
           )}
         </div>
-        <Field label={renewing ? 'New file' : 'File'} hint={renewing ? 'Optional — it replaces the file on record. PDF, JPEG or PNG, up to 25 MB.' : 'Optional — the scan, or the CV itself. PDF, JPEG or PNG, up to 25 MB. It can be attached later.'}>
+        <Field label={renewing ? 'New file' : 'File'} hint={renewing ? `Optional — it replaces the file on record. PDF, JPEG or PNG, up to ${uploadLimit(25)} MB.` : `Optional — the scan, or the CV itself. PDF, JPEG or PNG, up to ${uploadLimit(25)} MB. It can be attached later.`}>
           <Input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => touch(() => setFile(e.target.files?.[0] ?? null))} className="py-2" />
         </Field>
         {error && <Notice tone="critical">{error}</Notice>}

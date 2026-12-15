@@ -4,6 +4,7 @@ import { Icon } from '../../../../ui/Icon'
 import { initialsOf } from '../../../../lib/text'
 import { YachtThumb } from '../../../../components/YachtThumb'
 import { cx } from '../../../../lib/cx'
+import { useBookingQuickView } from '../../../../hooks/useBookingQuickView'
 
 /**
  * The week strip plus the next departures off the dock.
@@ -21,6 +22,7 @@ import { cx } from '../../../../lib/cx'
  */
 export function DepartureScheduleCard({ week, selectedDate, departures, monthLabel }) {
   const navigate = useNavigate()
+  const quick = useBookingQuickView()
 
   return (
     <Card
@@ -70,7 +72,7 @@ export function DepartureScheduleCard({ week, selectedDate, departures, monthLab
             <small>{booking.zone}</small>
           </span>
           <button
-            onClick={() => navigate(`/bookings/${booking.id}`)}
+            onClick={() => quick.open(booking.id)}
             className={cx(
               'flex items-center gap-3 rounded-[14px] px-3 py-2.5 text-left transition-opacity hover:opacity-90',
               index === 0 ? 'bg-deep-slot text-white' : 'bg-[#eff3f9]',

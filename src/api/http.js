@@ -1,5 +1,5 @@
 import { getState } from './store'
-import { COMPANY_ID } from './source'
+import { COMPANY_ID, uploadLimit } from './source'
 
 /**
  * The HTTP client for the Booking Engine API (FastAPI; every path is under
@@ -23,8 +23,9 @@ import { COMPANY_ID } from './source'
  * fields comes back as `VALIDATION_FAILED` too, with `fields` mapping each
  * field it named to its message.
  *
- * Paths are relative: in development Vite proxies `/v2` and `/health` to the
- * API (vite.config.js), because the API sends no CORS headers.
+ * Paths are relative: the API is on this origin, behind Vite's proxy in
+ * development (vite.config.js) and the console's own in a deployment
+ * (server/proxy.js), which adds the admin key the API asks for.
  *
  * Money arrives as integer cents (`total_cents`, …) and stays that way —
  * `money()` in domain/money.js takes it as is. Timestamps go through
@@ -231,6 +232,13 @@ async function readBody(res) {
  */
 function failure(status, body) {
   const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : undefined
+
+  // The host stops a request that's too big before the API sees it, in its own words.
+  if (status === 413) return { ok: false, status, code: 'TOO_LARGE', error: `That’s too large to send${Number.isFinite(uploadLimit(Infinity)) ? ` — keep files under ${uploadLimit(Infinity)} MB` : ''}.` }
+  // The API's key check answers in a shape of its own. Staff can't fix it; whoever runs the deployment can.
+  if (body && typeof body === 'object' && 'code' in body && body.code === 'ADMIN_KEY_REQUIRED') {
+    return { ok: false, status, code: 'ADMIN_KEY_REQUIRED', error: 'The booking service didn’t accept this console’s key. Ask whoever set the console up to check it.' }
+  }
 
   if (Array.isArray(detail)) {
     /** @type {Record<string, string>} */

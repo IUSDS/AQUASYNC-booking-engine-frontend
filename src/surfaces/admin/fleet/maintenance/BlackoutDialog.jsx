@@ -19,22 +19,29 @@ import { listJoin } from '../../../../lib/text'
  * maintenance window: the bookings it covers are listed first and become
  * tasks, never cancellations.
  *
+ * A new blackout starts on `yachtIds` from `from` when they're given (the
+ * calendar's yacht and day), else every yacht from tomorrow.
+ *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
  *   record?: import('../../../../api/store').WorkspaceState['blackouts'][number],
+ *   yachtIds?: string[],
+ *   from?: string,
  *   onClose: () => void,
  *   onDone: (message: string) => void,
  * }} props
  */
-export function BlackoutDialog({ state, record, onClose, onDone }) {
+export function BlackoutDialog({ state, record, yachtIds: asked, from, onClose, onDone }) {
   const today = state.workspace.today
   const yachts = allYachts(state).filter(isInFleet)
+  const start = from && from >= today ? from : addDays(today, 1)
+  const chosen = asked?.filter((id) => yachts.some((y) => y.id === id)) ?? []
   const [form, setForm] = useState(() => ({
     name: record?.name ?? '',
-    from: record?.from ?? addDays(today, 1),
-    to: record?.to ?? addDays(today, 1),
+    from: record?.from ?? start,
+    to: record?.to ?? start,
     reason: record?.reason ?? '',
-    yachtIds: record?.yachtIds ?? yachts.map((y) => y.id),
+    yachtIds: record?.yachtIds ?? (chosen.length ? chosen : yachts.map((y) => y.id)),
   }))
   const [error, setError] = useState(/** @type {string | null} */ (null))
   const [busy, setBusy] = useState(false)
@@ -156,7 +163,7 @@ export function BlackoutDialog({ state, record, onClose, onDone }) {
           </fieldset>
         )}
 
-        {valid && <AffectedBookings views={affected} blocks onNavigate={onClose} />}
+        {valid && <AffectedBookings views={affected} blocks />}
         {error && <Notice tone="critical">{error}</Notice>}
       </form>
     </Modal>

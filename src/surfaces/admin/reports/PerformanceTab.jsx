@@ -1,12 +1,11 @@
 import * as api from '../../../api/reports'
-import { BASES, GROUPINGS, REPORT_ON, SELLER_KINDS, groupingLabel, windowFor, windowQuery } from '../../../domain/reports'
-import { downloadCsv } from '../../../lib/csv'
+import { BASES, GROUPINGS, REPORT_ON, SELLER_KINDS, groupingLabel } from '../../../domain/reports'
 import { useWorkspace } from '../../../hooks/useWorkspace'
 import { BarList, ColumnChart } from '../../../ui/Charts'
 import { SERIES } from '../../../ui/chartColors'
 import { Field, Select } from '../../../ui/Field'
 import { CellSub, Table, Td, Th } from '../../../ui/Table'
-import { $, axis$, bucketShort, cancelledText, cents, count, csv$, field, fileName, listOf, num, rangeText, zoneNote } from './format'
+import { $, axis$, bucketShort, cancelledText, cents, count, csv$, fileName, num, rangeText, zoneNote } from './format'
 import { ItemTable } from './ItemTable'
 import { perItem, useItemColumns } from './items'
 import { Pills, ReportState, ScopeLine, Section, Tiles } from './parts'
@@ -387,30 +386,30 @@ function SellerReport({ filters, today, reset, kind, pills }) {
   )
 }
 
-/** A seller row's figures, wherever the service puts them. @param {any} u */
+/** A seller's figures: bookings by user adds them up in a `summary` over the seller's items; sales by user has them on the row. @param {any} u */
 const figuresOf = (u) => u?.summary ?? u ?? {}
 
 /** What a seller row is: staff, online or not recorded. @param {any} u @returns {'staff' | 'online' | 'unattributed'} */
-const kindOf = (u) => (u.kind === 'staff' || u.kind === 'online' || u.kind === 'unattributed' ? u.kind : field(u, ['user', 'user_id', 'actor_id']) ? 'staff' : 'unattributed')
+const kindOf = (u) => u.kind
 
-/** The figures the by-user reports send, read defensively (cents, fees negative). */
+/** Bookings by user, in cents with fees negative. The service sends the subtotal and the tax, not their total. */
 const BOOKED = {
-  total: (/** @type {any} */ f) => field(f, ['booking_total_cents', 'total_cents']) ?? 0,
-  subtotal: (/** @type {any} */ f) => field(f, ['subtotal_cents']) ?? 0,
-  tax: (/** @type {any} */ f) => field(f, ['total_tax_cents', 'tax_cents']) ?? 0,
-  paid: (/** @type {any} */ f) => field(f, ['total_paid_cents', 'gross_transaction_cents', 'paid_cents']) ?? 0,
-  fees: (/** @type {any} */ f) => field(f, ['processing_fees_cents']) ?? 0,
-  net: (/** @type {any} */ f) => field(f, ['net_transaction_cents', 'total_paid_after_processing_cents', 'net_paid_cents']) ?? (BOOKED.paid(f) + BOOKED.fees(f)),
-  bookings: (/** @type {any} */ f) => field(f, ['booking_count', 'bookings']) ?? 0,
-  pax: (/** @type {any} */ f) => field(f, ['pax_count', 'guests']) ?? 0,
+  total: (/** @type {any} */ f) => (f.subtotal_cents ?? 0) + (f.total_tax_cents ?? 0),
+  subtotal: (/** @type {any} */ f) => f.subtotal_cents ?? 0,
+  tax: (/** @type {any} */ f) => f.total_tax_cents ?? 0,
+  paid: (/** @type {any} */ f) => f.total_paid_cents ?? 0,
+  fees: (/** @type {any} */ f) => f.processing_fees_cents ?? 0,
+  net: (/** @type {any} */ f) => f.total_paid_after_processing_cents ?? 0,
+  bookings: (/** @type {any} */ f) => f.booking_count ?? 0,
+  pax: (/** @type {any} */ f) => f.pax_count ?? 0,
 }
 const SOLD = {
-  payment: (/** @type {any} */ f) => field(f, ['gross_payment_cents']) ?? 0,
-  refund: (/** @type {any} */ f) => field(f, ['gross_refund_cents']) ?? 0,
-  gross: (/** @type {any} */ f) => field(f, ['gross_transaction_cents']) ?? SOLD.payment(f) + SOLD.refund(f),
-  fees: (/** @type {any} */ f) => field(f, ['processing_fees_cents']) ?? 0,
-  net: (/** @type {any} */ f) => field(f, ['net_transaction_cents']) ?? SOLD.gross(f) + SOLD.fees(f),
-  tax: (/** @type {any} */ f) => field(f, ['total_tax_paid_cents', 'tax_paid_cents']) ?? 0,
+  payment: (/** @type {any} */ f) => f.gross_payment_cents ?? 0,
+  refund: (/** @type {any} */ f) => f.gross_refund_cents ?? 0,
+  gross: (/** @type {any} */ f) => f.gross_transaction_cents ?? 0,
+  fees: (/** @type {any} */ f) => f.processing_fees_cents ?? 0,
+  net: (/** @type {any} */ f) => f.net_transaction_cents ?? 0,
+  tax: (/** @type {any} */ f) => f.total_tax_paid_cents ?? 0,
 }
 
 /** @param {{ data: any, read: import('../../../api/reports').Report, query: Record<string, unknown>, kind: 'bookings' | 'sales', pills: import('react').ReactNode, reset: () => void }} props */
@@ -418,14 +417,11 @@ function Sellers({ data, read, query, kind, pills, reset }) {
   const state = useWorkspace()
   const exporter = useExport()
   const cur = data.currency
-  const users = listOf(data, ['users', 'sellers', 'rows'])
+  const users = /** @type {any[]} */ (data.users ?? [])
   const s = data.summary ?? {}
-  const staffName = (/** @type {any} */ u) => {
-    const id = field(u, ['user_id', 'user', 'actor_id'])
-    return state.staff.find((x) => x.id === id)?.name ?? field(u, ['user_name', 'name']) ?? (id ? String(id) : 'A staff member')
-  }
+  const staffName = (/** @type {any} */ u) => state.staff.find((x) => x.id === u.user_id)?.name ?? String(u.user_id ?? 'A staff member')
   const nameOf = (/** @type {any} */ u) => (kindOf(u) === 'staff' ? staffName(u) : kindOf(u) === 'online' ? 'Online bookings' : 'No staff member recorded')
-  const subOf = (/** @type {any} */ u) => (kindOf(u) === 'staff' ? `Staff${staffName(u) !== String(field(u, ['user_id', 'user']) ?? '') ? '' : ' · no name in the console'}` : kindOf(u) === 'online' ? 'Guests on the website or a booking widget' : 'Made in the booking service with no staff member named')
+  const subOf = (/** @type {any} */ u) => (kindOf(u) === 'staff' ? `Staff${staffName(u) !== String(u.user_id ?? '') ? '' : ' · no name in the console'}` : kindOf(u) === 'online' ? 'Guests on the website or a booking widget' : 'Made in the booking service with no staff member named')
   const groups = /** @type {const} */ (['staff', 'online', 'unattributed']).map((k) => ({ kind: k, users: users.filter((u) => kindOf(u) === k) }))
   const sumOf = (/** @type {any[]} */ us, /** @type {(f: any) => number} */ get) => us.reduce((n, u) => n + Number(get(figuresOf(u)) ?? 0), 0)
   const value = kind === 'sales' ? SOLD.net : BOOKED.total
@@ -440,7 +436,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
     exporter(read, query, fileName(name, data.from, data.to), () =>
       kind === 'sales'
         ? [soldHead, ...users.map((u) => [nameOf(u), SELLER_KINDS[kindOf(u)], ...soldLine(figuresOf(u)).map(csv$), ...soldCounts(figuresOf(u)).map((x) => x ?? 0)])]
-        : [bookedHead, ...users.flatMap((u) => [[nameOf(u), SELLER_KINDS[kindOf(u)], 'All items', BOOKED.bookings(figuresOf(u)), BOOKED.pax(figuresOf(u)), ...bookedLine(figuresOf(u)).map(csv$)], ...listOf(u, ['items']).map((i) => [nameOf(u), SELLER_KINDS[kindOf(u)], i.item ?? '', BOOKED.bookings(i), BOOKED.pax(i), ...bookedLine(i).map(csv$)])])],
+        : [bookedHead, ...users.flatMap((u) => [[nameOf(u), SELLER_KINDS[kindOf(u)], 'All items', BOOKED.bookings(figuresOf(u)), BOOKED.pax(figuresOf(u)), ...bookedLine(figuresOf(u)).map(csv$)], ...(u.items ?? []).map((/** @type {any} */ i) => [nameOf(u), SELLER_KINDS[kindOf(u)], i.item ?? '', BOOKED.bookings(i), BOOKED.pax(i), ...bookedLine(i).map(csv$)])])],
     )
   usePrimaryExport(exportIt)
   const tile = (/** @type {'staff' | 'online' | 'unattributed'} */ k, /** @type {string} */ label) => {
@@ -453,7 +449,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
     <>
       <ScopeLine onReset={reset}>
         {rangeText(data.from, data.to)} · {kind === 'sales' ? 'counted on the day money moved, credited to whoever made the booking' : 'counted by booking date'}
-        {zoneNote(data)} · <strong className="font-semibold">{count(field(s, ['users']) ?? users.length, 'seller')}</strong>
+        {zoneNote(data)} · <strong className="font-semibold">{count(s.users ?? users.length, 'seller')}</strong>
         {kind === 'bookings' ? ` · ${cancelledText(data, 'cancelled left out')}` : ''}
       </ScopeLine>
       <Tiles
@@ -472,7 +468,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
             label={kind === 'sales' ? 'Net transaction by seller' : 'Booking total by seller'}
             valueHead={kind === 'sales' ? 'Net transaction' : 'Booking total'}
             empty={kind === 'sales' ? 'No payment or refund was recorded in these dates.' : 'No bookings in these dates.'}
-            rows={ranked.map((u, i) => ({ key: `${kindOf(u)}-${field(u, ['user_id', 'user']) ?? i}`, text: nameOf(u), label: nameOf(u), sub: subOf(u), value: Math.max(0, value(figuresOf(u))), display: $(value(figuresOf(u)), cur) }))}
+            rows={ranked.map((u, i) => ({ key: `${kindOf(u)}-${u.user_id ?? i}`, text: nameOf(u), label: nameOf(u), sub: subOf(u), value: Math.max(0, value(figuresOf(u))), display: $(value(figuresOf(u)), cur) }))}
           />
         </div>
         {users.length > 0 && (
@@ -499,7 +495,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
                   </tr>,
                   ...g.users.flatMap((u, n) => {
                     const f = figuresOf(u)
-                    const key = `${g.kind}-${field(u, ['user_id', 'user']) ?? n}`
+                    const key = `${g.kind}-${u.user_id ?? n}`
                     if (kind === 'sales') {
                       return [
                         <tr key={key}>
@@ -526,7 +522,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
                           {nameOf(u)}
                           <CellSub>{subOf(u)}</CellSub>
                         </Td>
-                        <Td className="text-muted">{listOf(u, ['items']).length || field(f, ['items']) ? count(listOf(u, ['items']).length || field(f, ['items']), 'item') : 'All items'}</Td>
+                        <Td className="text-muted">{count((u.items ?? []).length, 'item')}</Td>
                         <Td align="right" className="font-semibold tabular-nums">
                           {num(BOOKED.bookings(f))}
                         </Td>
@@ -539,7 +535,7 @@ function Sellers({ data, read, query, kind, pills, reset }) {
                           </Td>
                         ))}
                       </tr>,
-                      ...listOf(u, ['items']).map((i, j) => (
+                      ...(u.items ?? []).map((/** @type {any} */ i, /** @type {number} */ j) => (
                         <tr key={`${key}-${i.offering_id ?? j}`}>
                           <Td />
                           <Td className="min-w-[220px]">{i.item ?? 'An item'}</Td>
@@ -571,25 +567,29 @@ function Sellers({ data, read, query, kind, pills, reset }) {
 }
 
 /* ---------------------------------------------------------------------------
-   By customer — the old by-user report, moved unchanged; whole units
+   By customer — whole units, fees positive
 --------------------------------------------------------------------------- */
+
+/** The most rows the service sends at once. This report has no totals of its own, so they're added up here from every customer. */
+const EVERY_ROW = 10000
 
 /** @param {TabProps & { pills: import('react').ReactNode }} props */
 function CustomerReport({ filters, today, reset, pills }) {
-  const query = windowQuery(windowFor('period', filters, today), 'start_date')
-  const report = useReport(api.bookingsByCustomer, query)
+  const query = reportQuery('bookings-by-customer', filters, today)
+  const report = useReport(api.bookingsByCustomer, { ...query, limit: EVERY_ROW })
   usePrimaryReport('bookings-by-customer', query)
   return (
     <ReportState report={report} label="Bookings by customer">
-      {(data) => <Customers data={data} pills={pills} reset={reset} />}
+      {(data) => <Customers data={data} query={query} pills={pills} reset={reset} />}
     </ReportState>
   )
 }
 
 const USER_FIGURES = /** @type {const} */ (['subtotal', 'total_tax', 'booking_total', 'gross_transaction', 'processing_fees', 'net_transaction'])
 
-/** @param {{ data: any, pills: import('react').ReactNode, reset: () => void }} props */
-function Customers({ data, pills, reset }) {
+/** @param {{ data: any, query: Record<string, unknown>, pills: import('react').ReactNode, reset: () => void }} props */
+function Customers({ data, query, pills, reset }) {
+  const exporter = useExport()
   const cur = data.currency
   const users = /** @type {any[]} */ (data.users ?? [])
   const total = (/** @type {string} */ k) => users.reduce((n, u) => n + cents(u.summary[k]), 0)
@@ -597,7 +597,7 @@ function Customers({ data, pills, reset }) {
   const ranked = [...users].sort((a, b) => cents(b.summary.booking_total) - cents(a.summary.booking_total)).slice(0, 10)
   const head = ['Customer', 'Email', 'Item', 'Bookings', 'Pax', 'Subtotal', 'Total tax', 'Booking total', 'Gross transaction', 'Processing fees', 'Net transaction']
   const exportIt = () =>
-    downloadCsv(fileName('bookings-by-customer', data.start_date, data.end_date), [
+    exporter(api.bookingsByCustomer, query, fileName('bookings-by-customer', data.from, data.to), () => [
       head,
       ...users.flatMap((u) => u.items.map((/** @type {any} */ i) => [u.user, u.customer_email ?? '', i.item, i.booking_count, i.pax_count, ...USER_FIGURES.map((k) => csv$(cents(i[k])))])),
     ])
@@ -605,7 +605,7 @@ function Customers({ data, pills, reset }) {
   return (
     <>
       <ScopeLine onReset={reset}>
-        {rangeText(data.start_date, data.end_date)} · counted by booking date · <strong className="font-semibold">{num(users.length)} customers</strong> · cancelled left out
+        {rangeText(data.from, data.to)} · counted by booking date{zoneNote(data)} · <strong className="font-semibold">{count(data.pagination?.total ?? users.length, 'customer')}</strong> · {cancelledText(data, 'cancelled left out')}
       </ScopeLine>
       <Tiles
         items={[
@@ -683,7 +683,7 @@ function Customers({ data, pills, reset }) {
           </Table>
         )}
         <p className="px-[25px] py-4 text-xs leading-relaxed text-muted max-[600px]:px-4">
-          A customer who booked the same item three times appears once, with 3 bookings. Held bookings count; cancelled ones don’t. Processing fees are shown negative here to match the other reports — net = gross − fees.
+          A customer who booked the same item three times appears once, with 3 bookings. Held bookings count. Processing fees are shown negative here to match the other reports — net = gross − fees.
         </p>
       </Breakdown>
     </>

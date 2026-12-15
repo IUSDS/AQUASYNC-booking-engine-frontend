@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
  * anything failed.
  */
 const here = dirname(fileURLToPath(import.meta.url))
-const ALL = ['bookings', 'fleet', 'fleetsetup', 'fleetgaps', 'yachts', 'catalog', 'tourtypes', 'calendar', 'pricing', 'charges', 'crew', 'daysheet', 'customers', 'payments', 'documents', 'integrations', 'reports', 'settings', 'crewapp', 'portal', 'widget', 'online', 'login', 'regress']
+const ALL = ['bookings', 'fleet', 'fleetsetup', 'fleetgaps', 'yachts', 'catalog', 'tourtypes', 'calendar', 'quickview', 'pricing', 'charges', 'crew', 'daysheet', 'customers', 'payments', 'documents', 'integrations', 'reports', 'settings', 'crewapp', 'portal', 'widget', 'online', 'login', 'regress']
 const chosen = process.argv.slice(2).length ? process.argv.slice(2) : ALL
 let passed = 0
 let failed = 0

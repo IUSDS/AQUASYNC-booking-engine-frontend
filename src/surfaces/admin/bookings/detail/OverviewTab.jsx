@@ -11,6 +11,7 @@ import { money } from '../../../../domain/money'
 import { formatCalendarDate, formatDate, formatDateTime, formatDuration, formatTime, relativeDay, zoneLabel } from '../../../../domain/time'
 import { describeParty } from './words'
 import { cx } from '../../../../lib/cx'
+import { useTabLink } from './record'
 
 const CHECK_TABS = { crew: 'crew', documents: 'documents', balance: 'payments' }
 
@@ -22,6 +23,7 @@ const CHECK_TABS = { crew: 'crew', documents: 'documents', balance: 'payments' }
  */
 export function OverviewTab({ booking, view, state }) {
   const tz = booking.timezone
+  const tabLink = useTabLink(booking.id)
   const today = state.workspace.today
   const minutes = Math.round((new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 60000)
   // A booking a widget made names the widget, and keeps the guest's answers to its questions.
@@ -42,7 +44,7 @@ export function OverviewTab({ booking, view, state }) {
             {view.checks.map((check) => (
               <li key={check.id} className="border-line-soft/70 not-last:border-r max-[920px]:not-last:border-r-0 max-[920px]:not-last:border-b">
                 <Link
-                  to={`/bookings/${booking.id}/${CHECK_TABS[/** @type {keyof typeof CHECK_TABS} */ (check.id)]}`}
+                  {...tabLink(CHECK_TABS[/** @type {keyof typeof CHECK_TABS} */ (check.id)])}
                   className="flex h-full items-start gap-3 px-6 py-5 transition-colors hover:bg-row-hover"
                 >
                   <span

@@ -180,7 +180,7 @@ export function CustomerStep({ cart, busy, error, onSave, onBack }) {
 
   return (
     <>
-      <StepHead title="Who’s booking?" sub="We’ll send the booking and everything you need for the day here." onBack={onBack} />
+      <StepHead title="Who’s booking?" sub="The team uses these to confirm your trip and reach you about the day." onBack={onBack} />
       <form
         className="grid max-w-2xl gap-4 rounded-card bg-white/90 p-6 shadow-[0_18px_50px_#2846701a] max-[600px]:p-4"
         onSubmit={(e) => {
@@ -275,8 +275,8 @@ export function CustomerStep({ cart, busy, error, onSave, onBack }) {
  * }} props
  */
 export function CheckoutStep({ checkout, busy, message, error, accepted, onToggle, onOrder, onProblem, onEditDetails, onMore, onBack }) {
-  if (checkout.loading) return <Loading label="Checking availability and prices…" />
   if (checkout.error) return <Problem error={checkout.error} onRetry={checkout.reload} />
+  if (!checkout.data) return <Loading label="Checking availability and prices…" />
   const c = checkout.data
   const v = c.validation
   const general = v.problems.filter((/** @type {any} */ p) => p.scope !== 'item')

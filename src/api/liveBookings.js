@@ -2,9 +2,11 @@ import { commit, getState } from './store'
 import { fail } from './audit'
 import { del, get, patch, post, put } from './http'
 import { saveCustomerOnline } from './customers'
+import { signPage } from './widgetPublic'
 import {
   BOOKING_QUOTE_NOTE,
   CANCEL_REASONS,
+  bookedFromNote,
   documentFromApi,
   hydrateBooking,
   keepBooking,
@@ -14,7 +16,7 @@ import {
   refreshDocuments,
 } from './bookingRecords'
 import { money, formatMoney } from '../domain/money'
-import { addDays, zonedInstant } from '../domain/time'
+import { addDays, addMinutes, zonedInstant } from '../domain/time'
 import { crewEligibility, lookup, offeringFor, tripFor } from '../domain/bookings'
 import { tripAddons, tripMinutes } from '../domain/experiences'
 import { slotFor } from '../domain/slots'
@@ -416,6 +418,13 @@ async function afterHold(booking, made, input) {
  * deposit it was quoted with goes on too. A quote priced on a date alone
  * needs the time it sails.
  *
+ * Such a quote keeps the tour's own length even when a longer or shorter
+ * variant was priced, so the booking says when the trip ends rather than how
+ * long it is: a length the quote doesn't have would be priced as a new one.
+ * Where the rates go by length, the API checks the price at the length it
+ * kept and calls it changed. Then the price is asked for at the trip's real
+ * length, and if that still stands the booking is made at that length.
+ *
  * @param {string} id
  * @param {{ settlement: string, time?: string, captainId?: string | null, captainOverride?: string }} input
  * @returns {Promise<Result & { warning?: string }>}
@@ -429,20 +438,28 @@ export async function convertQuoteOnline(id, input) {
   if (!q.customerId || !lookup(s).customers.get(q.customerId)) return fail('This quote names no customer. Price it again for the customer from a new booking.')
   const time = q.api.timeKnown ? null : (input.time ?? '')
   if (!q.api.timeKnown && !/^\d{2}:\d{2}$/.test(time ?? '')) return fail('Choose the time it sails.')
-  const where = q.api.availabilityId
-    ? { availability_id: q.api.availabilityId }
-    : { offering_id: q.offeringId, starts_at: z(time ? zonedInstant(q.api.tripDate, time, q.timezone) : q.starts_at), duration_minutes: q.api.durationMinutes }
-  const r = await post(BOOKINGS, {
+  const startsAt = z(time ? zonedInstant(q.api.tripDate, time, q.timezone) : q.starts_at)
+  const minutes = q.api.durationMinutes
+  const asked = {
     customer_id: q.customerId,
     party_size: q.guests.length,
-    ...where,
     quote_id: q.api.id,
     status: 'hold',
     currency: q.price.total.currency,
-    deposit_due_cents: Math.min(q.api.deposit ?? 0, q.price.total.amount_cents),
     source: 'phone',
+  }
+  let r = await post(BOOKINGS, {
+    ...asked,
+    ...(q.api.availabilityId ? { availability_id: q.api.availabilityId } : { offering_id: q.offeringId, starts_at: startsAt, ends_at: addMinutes(startsAt, minutes) }),
+    deposit_due_cents: Math.min(q.api.deposit ?? 0, q.price.total.amount_cents),
     ...(q.notes ? { notes: q.notes } : {}),
   })
+  if (!r.ok && r.code === 'PRICE_CHANGED' && !q.api.availabilityId && minutes !== q.api.pricedMinutes) {
+    const again = await post('/v2/admin/pricing/preview', { ...q.api.inputs, offering_id: q.offeringId, trip_date: q.api.tripDate, duration_minutes: minutes, party_size: q.guests.length, customer_id: q.customerId })
+    const now = again.ok ? again.data?.totals?.total_cents : null
+    if (now === q.price.total.amount_cents) r = await post(BOOKINGS, { ...asked, offering_id: q.offeringId, starts_at: startsAt, duration_minutes: minutes, notes: [q.notes, bookedFromNote(q.id)].filter(Boolean).join('\n') })
+    else if (typeof now === 'number') r = { ...r, problem: { ...r.problem, current_total_cents: now } }
+  }
   if (!r.ok) {
     if (r.code === 'QUOTE_EXPIRED') return fail('This quote has expired. Price it again from a new booking.')
     if (r.code === 'PRICE_CHANGED') {
@@ -686,9 +703,9 @@ export async function voidDocument(bookingId, documentId, { reason }) {
 }
 
 /**
- * A fresh signing link for a document, to send the guest. The link the API
- * builds may miss its `/v2` — its base address is set on the server — so
- * that's put back.
+ * A fresh signing link for a document, to send the guest. The last one stops
+ * working. It's written on this site (`signPage`): the API's own `sign_url`
+ * can name a host no guest can open.
  *
  * @param {string} bookingId
  * @param {string} documentId
@@ -699,16 +716,8 @@ export async function signingLink(bookingId, documentId) {
   if (!x) return fail('This document no longer exists.')
   const r = await post(`/v2/admin/documents/${documentId}/reissue`, {})
   if (!r.ok) return fail(documentProblem(r))
-  const token = r.data?.sign_token
-  let url = r.data?.sign_url ?? ''
-  try {
-    const u = new URL(url)
-    if (!u.pathname.startsWith('/v2/')) u.pathname = `/v2${u.pathname}`
-    url = u.toString()
-  } catch {
-    url = token ? `${location.origin}/v2/sign/${token}` : ''
-  }
-  if (!url) return fail('The booking service sent no link.')
+  if (!r.data?.sign_token) return fail('The booking service sent no link.')
+  const url = signPage(r.data.sign_token)
   commit((st) => ({
     ...st,
     bookings: st.bookings.map((b) => (b.id === x.b.id ? { ...b, documents: b.documents.map((d) => (d.id === documentId ? { ...d, api: { ...d.api, signUrl: url } } : d)) } : b)),
@@ -733,7 +742,7 @@ export async function documentText(bookingId, documentId) {
   if (!r.ok) return fail(r.error)
   const row = (r.data?.documents ?? []).find((/** @type {any} */ d) => d.id === documentId)
   if (!row) return fail('This document is no longer on the booking.')
-  return { ok: true, body: row.presented_body ?? row.rendered_body ?? '', document: documentFromApi(row) }
+  return { ok: true, body: row.presented_body ?? row.rendered_body ?? '', document: documentFromApi(row, x.d.signedVia) }
 }
 
 /* ---------------------------------------------------------------------------

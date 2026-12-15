@@ -232,6 +232,27 @@ It talks to `widgetApi(key)`: connected, the public API with no tenant header
 API's own shapes from the sample workspace, so one journey serves both modes.
 `lib/qr.js` draws QR codes with no library.
 
+## Bookings open over the page
+
+Anywhere outside the bookings section — the calendar, the crew board, a
+report, the dashboard — a booking opens **over the page** rather than taking
+the operator away from it: the quick view, the whole booking (alerts, tabs,
+actions, dialogs) in a large dialog, with "Open full page" at the top right.
+Link to a booking with `BookingLink` (`components/BookingLink.jsx`, `tab` to
+land on one), or call `useBookingQuickView().open(id, tab)` from a row's click
+— never a bare `<Link to="/bookings/…">`. It is held in the address
+(`?booking=AQ-1054&bookingTab=payments`, like the calendar's `?slot=`), so back
+closes it and a link to it can be shared; Ctrl/⌘-click still opens the page.
+The page and the quick view render one body (`bookings/detail/BookingBody.jsx`);
+a link to the booking's own tab inside it uses `useTabLink`, so in the quick
+view it switches the tab in place.
+
+Dialogs stack: one opened inside another sits on top, and the toast is drawn
+inside whichever dialog is on top (`ui/modalStack.js`) — a modal makes the rest
+of the page inert, so a toast left under it would be neither seen nor heard.
+The calendar blocks a hull from the day it's looking at with the same dialogs
+as Fleet · Maintenance & blackouts (`fleet/maintenance/MaintenanceDialogs.jsx`).
+
 ## Things the PRD makes non-negotiable
 
 - **One price-breakdown component**, rendering quote, checkout, portal, receipt

@@ -1,5 +1,7 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
 import { Icon } from '../../../../ui/Icon'
+import { BookingLink } from '../../../../components/BookingLink'
+import { PartiesDialog } from './PartiesDialog'
 import { HOLDS_HULL, TONE_STYLE, describeItem } from '../tones'
 import { cx } from '../../../../lib/cx'
 
@@ -15,7 +17,9 @@ const BASE =
  * an apparently free gap is not sellable"). A departure still for sale is
  * drawn as its guest window only, dashed.
  *
- * A booking opens the booking; a departure opens the slot editor.
+ * A booking opens over the calendar (the booking quick view); a departure
+ * opens the slot editor; a shared departure sold without a slot lists its
+ * parties.
  *
  * @param {{
  *   item: import('../../../../domain/calendar').LaneItem,
@@ -26,6 +30,7 @@ const BASE =
  * }} props
  */
 export function LaneBlock({ item, range, top, height, onOpenSlot }) {
+  const [partiesOpen, setPartiesOpen] = useState(false)
   const withBuffers = HOLDS_HULL.has(item.tone)
   const from = Math.max(withBuffers ? item.from : item.start, range.from)
   const to = Math.min(withBuffers ? item.to : item.end, range.to)
@@ -78,9 +83,9 @@ export function LaneBlock({ item, range, top, height, onOpenSlot }) {
 
   if (item.kind === 'booking' && item.booking) {
     return (
-      <Link to={`/bookings/${item.booking.id}`} aria-label={words.aria} title={words.aria} className={BASE} style={style}>
+      <BookingLink bookingId={item.booking.id} aria-label={words.aria} title={words.aria} className={BASE} style={style}>
         {body}
-      </Link>
+      </BookingLink>
     )
   }
   const slot = item.slot
@@ -91,17 +96,13 @@ export function LaneBlock({ item, range, top, height, onOpenSlot }) {
       </button>
     )
   }
-  // A shared departure sold without a slot — its parties are in the bookings list.
-  const first = item.bookings[0]
+  // A shared departure sold without a slot — its parties, each a booking.
   return (
-    <Link
-      to={`/bookings?yacht=${first?.booking.yachtId ?? ''}&from=${first?.date ?? ''}&to=${first?.date ?? ''}`}
-      aria-label={words.aria}
-      title={words.aria}
-      className={BASE}
-      style={style}
-    >
-      {body}
-    </Link>
+    <>
+      <button type="button" onClick={() => setPartiesOpen(true)} aria-label={words.aria} title={words.aria} className={BASE} style={style}>
+        {body}
+      </button>
+      {partiesOpen && <PartiesDialog item={item} onClose={() => setPartiesOpen(false)} />}
+    </>
   )
 }

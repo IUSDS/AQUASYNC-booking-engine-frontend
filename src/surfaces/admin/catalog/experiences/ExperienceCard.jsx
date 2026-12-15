@@ -55,7 +55,7 @@ export function ExperienceCard({ card }) {
           ) : (
             <Fact label="Booking window" value={`${x.bookingWindowDays} days`} />
           )}
-          <Fact label="Default capacity" value={`${x.defaultCapacity} guests`} />
+          {canStore('defaultCapacity') && <Fact label="Default capacity" value={`${x.defaultCapacity} guests`} />}
         </dl>
 
         {readiness && (

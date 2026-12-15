@@ -31,9 +31,8 @@ import { slug, uniqueId } from '../lib/ids'
  *
  * Where the API has no place for something — a pricing basis and default
  * rate (it prices on rate cards), questions, documents, a weather policy,
- * pausing, crew — the connected console doesn't offer it (`canStore`). Its
- * cutoff and minimum lead time both close online sales before a departure,
- * so the console shows the stricter as one "minimum notice" and saves both.
+ * pausing, crew, a default capacity, breakdown time, a minimum notice — the
+ * connected console doesn't offer it (`canStore`).
  *
  * Two promises are kept either way. Nothing a customer already bought changes
  * when a tour type does, and stopping sales never cancels anything (PRD §4
@@ -50,6 +49,8 @@ const isTime = (/** @type {unknown} */ t) => typeof t === 'string' && /^([01]\d|
 
 /** Up to 30 days, the API's longest trip. */
 const MAX_MINUTES = 43200
+/** The largest party the API takes on a departure. */
+const MAX_PARTY = 500
 
 /** @param {string} id */
 const findExperience = (id) => getState().experiences.find((x) => x.id === id)
@@ -139,16 +140,17 @@ function tourTypeFromApi(row, variants, media, addOns, requirements) {
     status: row.status === 'archived' ? 'retired' : row.status,
     basis: 'per_charter',
     minimumGuests: null,
-    defaultCapacity: row.default_capacity ?? 1,
+    // The API keeps none: an offering states its own, and the yacht's limit caps it.
+    defaultCapacity: MAX_PARTY,
     defaultPrice: null,
     cancellationPolicyId: row.cancellation_policy_id ?? null,
     depositPolicyId: row.deposit_policy_id ?? null,
     weatherPolicyId: null,
     durationMinutes: row.duration_minutes,
-    variants: [...variants].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map(variantFromApi),
+    variants: variants.map(variantFromApi),
     mode: row.charter_mode ?? 'exclusive',
     setupMinutes: row.setup_minutes ?? 0,
-    breakdownMinutes: row.breakdown_minutes ?? 0,
+    breakdownMinutes: 0,
     minTurnaroundMinutes: row.min_turnaround_minutes ?? 0,
     crewRequirements: [],
     resourceRequirements: requirements.map((r) => ({ id: r.id, resourceId: r.resource_id, quantity: r.quantity ?? 1, per: 'booking', mandatory: r.is_mandatory ?? true })),
@@ -163,7 +165,7 @@ function tourTypeFromApi(row, variants, media, addOns, requirements) {
     documents: { agreement: false, waiver: false, briefing: false },
     questions: [],
     bookingWindowDays: row.booking_window_days ?? 120,
-    cutoffMinutes: Math.max(row.cutoff_minutes ?? 0, row.min_lead_time_minutes ?? 0),
+    cutoffMinutes: 0,
     onlineBooking: true,
     eligibleCategoryIds: row.eligible_category_ids ?? [],
     minAge: null,
@@ -258,21 +260,17 @@ export async function createExperience({ family, name }) {
     duration_minutes: t.durationMinutes,
     // The booking service sells whole yachts only (it refuses `shared`), so a new trip is private whatever its family suggests.
     charter_mode: 'exclusive',
-    default_capacity: Math.min(t.defaultCapacity, 500),
     setup_minutes: t.setupMinutes ?? 0,
-    breakdown_minutes: t.breakdownMinutes ?? 0,
     min_turnaround_minutes: t.minTurnaroundMinutes ?? 0,
     booking_window_days: Math.min(t.bookingWindowDays, 1095),
-    cutoff_minutes: t.cutoffMinutes,
-    min_lead_time_minutes: t.cutoffMinutes,
     eligible_category_ids: t.eligibleCategoryIds.length ? t.eligibleCategoryIds : null,
     status: 'draft',
   })
   if (!created.ok) return created
   const id = created.data.id
   const variants = []
-  for (const [i, v] of t.variants.entries()) {
-    const made = await post(`${TOUR_TYPES}/${id}/variants`, { label: v.label, duration_minutes: v.durationMinutes, start_band_from: v.startFrom, start_band_to: v.startTo, min_party_size: v.minGuests, sort_order: i })
+  for (const v of t.variants) {
+    const made = await post(`${TOUR_TYPES}/${id}/variants`, { label: v.label, duration_minutes: v.durationMinutes, start_band_from: v.startFrom, start_band_to: v.startTo, min_party_size: v.minGuests })
     if (!made.ok) {
       keep(tourTypeFromApi(created.data, variants, [], [], []))
       return { ok: true, id, warning: `its ${v.label} variant didn’t save: ${made.error}` }
@@ -303,7 +301,7 @@ export async function saveCommercial(id, input) {
   const pricing = canStore('tourTypePricing')
   if (pricing && !BASIS[/** @type {keyof typeof BASIS} */ (input.basis)]) return fail('Choose how this experience is priced.')
   if (pricing && input.basis === 'per_person_min' && !isCount(input.minimumGuests, 2)) return fail('Set the minimum number of guests billed — at least 2.')
-  if (!isCount(input.defaultCapacity, 1) || input.defaultCapacity > 500) return fail('Default capacity is a whole number of guests, from 1 to 500.')
+  if (!isCount(input.defaultCapacity, 1) || input.defaultCapacity > MAX_PARTY) return fail('Default capacity is a whole number of guests, from 1 to 500.')
   if (pricing && input.defaultPrice && !(input.defaultPrice.amount_cents > 0)) return fail('Enter a default rate above zero, or leave it blank.')
   if (canStore('damageHold') && input.damageHold && !(input.damageHold.amount_cents > 0)) return fail('Enter a damage hold above zero, or leave it blank for none.')
   // An archived policy can stay where it already is, but not be newly chosen.
@@ -335,13 +333,13 @@ export async function saveCommercial(id, input) {
 
   if (CONNECTED) {
     const changes = changed(
-      { default_capacity: input.defaultCapacity, cancellation_policy_id: input.cancellationPolicyId, deposit_policy_id: input.depositPolicyId },
-      { default_capacity: x.defaultCapacity, cancellation_policy_id: x.cancellationPolicyId, deposit_policy_id: x.depositPolicyId },
+      { cancellation_policy_id: input.cancellationPolicyId, deposit_policy_id: input.depositPolicyId },
+      { cancellation_policy_id: x.cancellationPolicyId, deposit_policy_id: x.depositPolicyId },
     )
     if (!Object.keys(changes).length) return { ok: true }
     const saved = await patch(`${TOUR_TYPES}/${id}`, changes)
     if (!saved.ok) return saved
-    updateExperience(id, (e) => ({ ...e, defaultCapacity: saved.data.default_capacity, cancellationPolicyId: saved.data.cancellation_policy_id ?? null, depositPolicyId: saved.data.deposit_policy_id ?? null }))
+    updateExperience(id, (e) => ({ ...e, cancellationPolicyId: saved.data.cancellation_policy_id ?? null, depositPolicyId: saved.data.deposit_policy_id ?? null }))
     return { ok: true }
   }
 
@@ -491,14 +489,12 @@ async function saveOperationalToApi(x, input, dropped) {
       duration_minutes: input.durationMinutes,
       charter_mode: input.mode,
       setup_minutes: input.setupMinutes ?? 0,
-      breakdown_minutes: input.breakdownMinutes ?? 0,
       min_turnaround_minutes: input.minTurnaroundMinutes ?? 0,
     },
     {
       duration_minutes: x.durationMinutes,
       charter_mode: x.mode,
       setup_minutes: x.setupMinutes ?? 0,
-      breakdown_minutes: x.breakdownMinutes ?? 0,
       min_turnaround_minutes: x.minTurnaroundMinutes ?? 0,
     },
   )
@@ -514,8 +510,8 @@ async function saveOperationalToApi(x, input, dropped) {
     if (!removed.ok) return finish(`${v.label}: ${removed.error}`)
     wrote = true
   }
-  for (const [index, v] of input.variants.entries()) {
-    const body = { label: v.label.trim(), duration_minutes: v.durationMinutes, start_band_from: v.startFrom || null, start_band_to: v.startTo || null, min_party_size: v.minGuests, sort_order: index }
+  for (const v of input.variants) {
+    const body = { label: v.label.trim(), duration_minutes: v.durationMinutes, start_band_from: v.startFrom || null, start_band_to: v.startTo || null, min_party_size: v.minGuests }
     const before = v.id ? x.variants.find((b) => b.id === v.id) : null
     if (!before) {
       const made = await post(`${TOUR_TYPES}/${x.id}/variants`, body)
@@ -523,7 +519,7 @@ async function saveOperationalToApi(x, input, dropped) {
       wrote = true
       continue
     }
-    const was = { label: before.label, duration_minutes: before.durationMinutes, start_band_from: before.startFrom, start_band_to: before.startTo, min_party_size: before.minGuests, sort_order: x.variants.indexOf(before) }
+    const was = { label: before.label, duration_minutes: before.durationMinutes, start_band_from: before.startFrom, start_band_to: before.startTo, min_party_size: before.minGuests }
     const changes = changed(body, was)
     if (!Object.keys(changes).length) continue
     const saved = await patch(`/v2/admin/tour-type-variants/${v.id}`, changes)
@@ -686,7 +682,7 @@ async function saveGuestExperienceToApi(x, input) {
     if (!removed.ok) return finish(`${named(link.addonId)}: ${removed.error}`)
     wrote = true
   }
-  for (const [index, link] of input.addons.entries()) {
+  for (const link of input.addons) {
     const before = x.addons.find((l) => l.addonId === link.addonId)
     const terms = linkToApi(link)
     let saved
@@ -698,7 +694,7 @@ async function saveGuestExperienceToApi(x, input) {
       // Offered before and taken off: the API keeps that link, so it's switched back on.
       saved = await patch(`${links(x.id)}/${link.addonId}`, { ...terms, status: 'active' })
     } else {
-      saved = await post(links(x.id), { add_on_id: link.addonId, ...terms, sort_order: index })
+      saved = await post(links(x.id), { add_on_id: link.addonId, ...terms })
     }
     if (!saved.ok) return finish(`${named(link.addonId)}: ${saved.error}`)
     wrote = true
@@ -758,18 +754,15 @@ export async function saveGovernance(id, input) {
 
   if (CONNECTED) {
     const changes = changed(
-      { booking_window_days: input.bookingWindowDays, cutoff_minutes: input.cutoffMinutes, min_lead_time_minutes: input.cutoffMinutes, eligible_category_ids: [...input.eligibleCategoryIds].sort() },
-      { booking_window_days: x.bookingWindowDays, cutoff_minutes: x.cutoffMinutes, min_lead_time_minutes: x.cutoffMinutes, eligible_category_ids: [...x.eligibleCategoryIds].sort() },
+      { booking_window_days: input.bookingWindowDays, eligible_category_ids: [...input.eligibleCategoryIds].sort() },
+      { booking_window_days: x.bookingWindowDays, eligible_category_ids: [...x.eligibleCategoryIds].sort() },
     )
-    // Both close online sales before a departure; the console keeps them as one.
-    if ('cutoff_minutes' in changes || 'min_lead_time_minutes' in changes) Object.assign(changes, { cutoff_minutes: input.cutoffMinutes, min_lead_time_minutes: input.cutoffMinutes })
     if (!Object.keys(changes).length) return { ok: true }
     const saved = await patch(`${TOUR_TYPES}/${id}`, changes)
     if (!saved.ok) return saved
     updateExperience(id, (e) => ({
       ...e,
       bookingWindowDays: saved.data.booking_window_days,
-      cutoffMinutes: Math.max(saved.data.cutoff_minutes ?? 0, saved.data.min_lead_time_minutes ?? 0),
       eligibleCategoryIds: saved.data.eligible_category_ids ?? [],
     }))
     return { ok: true }

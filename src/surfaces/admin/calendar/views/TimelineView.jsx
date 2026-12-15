@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Panel, PanelHead } from '../../../../ui/Panel'
+import { Icon } from '../../../../ui/Icon'
 import { StatusBadge } from '../../../../components/StatusBadge'
 import { useClock } from '../../../../hooks/useClock'
 import { daySummary, hullDay } from '../../../../domain/calendar'
@@ -26,7 +27,9 @@ const LABEL = 212
  * Private charters carry their setup, breakdown and turnaround either side;
  * shared departures fill as seats sell; departures still for sale sit dashed
  * between them; a hull that can't sail is striped across its whole lane.
- * Clicking an empty stretch of a lane adds a departure there.
+ * Clicking an empty stretch of a lane lists what can be done there — add a
+ * departure, book it, block the hull — and clicking a blocked lane, or its
+ * label, what blocks it and how to change or lift that.
  *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
@@ -34,12 +37,13 @@ const LABEL = 212
  *   date: string,
  *   experienceId: string,
  *   canSchedule: boolean,
+ *   canBlock: boolean,
  *   onOpenSlot: (slotId: string) => void,
- *   onCreate: (at: { yachtId: string, date: string, time: string }) => void,
+ *   onHere: (at: { yachtId: string, date: string, time?: string }) => void,
  *   onDate: (date: string) => void,
  * }} props
  */
-export function TimelineView({ state, yachts, date, experienceId, canSchedule, onOpenSlot, onCreate, onDate }) {
+export function TimelineView({ state, yachts, date, experienceId, canSchedule, canBlock, onOpenSlot, onHere, onDate }) {
   const today = state.workspace.today
   const zone = state.workspace.timezone
   const now = useClock(60000)
@@ -146,8 +150,9 @@ export function TimelineView({ state, yachts, date, experienceId, canSchedule, o
               hours={hours}
               nowMinute={nowMinute}
               canSchedule={canSchedule}
+              canBlock={canBlock}
               onOpenSlot={onOpenSlot}
-              onCreate={onCreate}
+              onHere={onHere}
             />
           ))}
           {!days.length && <p className="px-6 py-10 text-center text-[13px] text-muted">No yachts match these filters.</p>}
@@ -166,24 +171,26 @@ export function TimelineView({ state, yachts, date, experienceId, canSchedule, o
  *   hours: number[],
  *   nowMinute: number | null,
  *   canSchedule: boolean,
+ *   canBlock: boolean,
  *   onOpenSlot: (slotId: string) => void,
- *   onCreate: (at: { yachtId: string, date: string, time: string }) => void,
+ *   onHere: (at: { yachtId: string, date: string, time?: string }) => void,
  * }} props
  */
-function Lane({ day, range, hours, nowMinute, canSchedule, onOpenSlot, onCreate }) {
+function Lane({ day, range, hours, nowMinute, canSchedule, canBlock, onOpenSlot, onHere }) {
   const span = range.to - range.from
   const at = (/** @type {number} */ minute) => `${((minute - range.from) / span) * 100}%`
   const blocked = Boolean(day.block || day.outOfService)
-  const creatable = canSchedule && !blocked
+  // An open stretch can be sold or blocked; a blocked one says why, and can be changed or lifted.
+  const actionable = blocked ? Boolean(day.block) && canBlock : canSchedule || canBlock
   const { yacht } = day
 
   /** @param {import('react').MouseEvent<HTMLDivElement>} event */
-  const addHere = (event) => {
-    if (!creatable || event.target !== event.currentTarget) return
+  const pickHere = (event) => {
+    if (!actionable || event.target !== event.currentTarget) return
     const box = event.currentTarget.getBoundingClientRect()
     const minute = Math.floor((range.from + ((event.clientX - box.left) / box.width) * span) / 15) * 15
     const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
-    onCreate({ yachtId: yacht.id, date: day.date, time })
+    onHere({ yachtId: yacht.id, date: day.date, time: blocked ? undefined : time })
   }
 
   return (
@@ -199,12 +206,18 @@ function Lane({ day, range, hours, nowMinute, canSchedule, onOpenSlot, onCreate 
         </span>
       </div>
 
-      {/* A mouse shortcut: the "Add departure" button is the keyboard path. */}
+      {/* A mouse shortcut: "Add departure", "Block dates" and a blocked lane's label are the keyboard paths. */}
       <div
-        className={cx('relative', creatable && 'cursor-copy')}
+        className={cx('relative', actionable && (blocked ? 'cursor-pointer' : 'cursor-copy'))}
         style={{ minHeight: day.rows * ROW + PAD * 2 }}
-        onClick={addHere}
-        title={creatable ? `Click an empty stretch to add a departure on ${yacht.name}` : undefined}
+        onClick={pickHere}
+        title={
+          actionable
+            ? blocked
+              ? `Click to change or lift what blocks ${yacht.name}`
+              : `Click an empty stretch to add a departure or block time on ${yacht.name}`
+            : undefined
+        }
       >
         {hours.map((h) => (
           <span key={h} aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-line-soft/60" style={{ left: at(h * 60) }} />
@@ -222,9 +235,21 @@ function Lane({ day, range, hours, nowMinute, canSchedule, onOpenSlot, onCreate 
         )}
         {blocked && (
           <div className="blocked-hatch pointer-events-none absolute inset-0">
-            <span className="absolute top-2 right-3 max-w-[60%] truncate rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-status-warning-fg shadow-[0_2px_6px_#1a2b4412]">
-              {day.block ? `${day.block.label} · ${day.block.detail}` : day.outOfService}
-            </span>
+            {actionable ? (
+              <button
+                type="button"
+                onClick={() => onHere({ yachtId: yacht.id, date: day.date })}
+                aria-label={`${day.block ? `${day.block.label} · ${day.block.detail}` : day.outOfService} — change or lift it`}
+                className="pointer-events-auto absolute top-2 right-3 z-[4] flex max-w-[60%] items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-status-warning-fg shadow-[0_2px_6px_#1a2b4412] transition-colors hover:bg-white hover:underline"
+              >
+                <Icon name="wrench" size={12} className="shrink-0" />
+                <span className="truncate">{day.block ? `${day.block.label} · ${day.block.detail}` : day.outOfService}</span>
+              </button>
+            ) : (
+              <span className="absolute top-2 right-3 max-w-[60%] truncate rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-status-warning-fg shadow-[0_2px_6px_#1a2b4412]">
+                {day.block ? `${day.block.label} · ${day.block.detail}` : day.outOfService}
+              </span>
+            )}
           </div>
         )}
 
@@ -234,7 +259,7 @@ function Lane({ day, range, hours, nowMinute, canSchedule, onOpenSlot, onCreate 
 
         {!day.items.length && !blocked && (
           <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-faint">
-            Nothing scheduled{canSchedule ? ' — click to add a departure' : ''}
+            Nothing scheduled{canSchedule ? ' — click to add a departure or block the day' : canBlock ? ' — click to block the day' : ''}
           </span>
         )}
         {nowMinute !== null && nowMinute >= range.from && nowMinute <= range.to && (

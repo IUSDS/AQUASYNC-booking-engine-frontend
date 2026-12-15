@@ -18,22 +18,27 @@ import { AffectedBookings } from './AffectedBookings'
  * anything is saved, and the button says what saving will do: "Save window
  * and flag 2 bookings".
  *
+ * A new window starts on `yachtId` from `from` when they're given (the day the
+ * calendar was looking at), else tomorrow.
+ *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
  *   record?: import('../../../../api/store').WorkspaceState['maintenance'][number],
  *   yachtId?: string,
+ *   from?: string,
  *   onClose: () => void,
  *   onDone: (message: string) => void,
  * }} props
  */
-export function MaintenanceDialog({ state, record: existing, yachtId, onClose, onDone }) {
+export function MaintenanceDialog({ state, record: existing, yachtId, from, onClose, onDone }) {
   const today = state.workspace.today
+  const start = from && from >= today ? from : addDays(today, 1)
   const yachts = allYachts(state).filter((y) => isInFleet(y) || y.id === existing?.yachtId)
   const [form, setForm] = useState(() => ({
     yachtId: existing?.yachtId ?? (yachts.some((y) => y.id === yachtId) ? yachtId : yachts[0]?.id) ?? '',
     kind: /** @type {keyof typeof MAINTENANCE_KINDS} */ (existing?.kind ?? 'scheduled'),
-    from: existing?.from ?? addDays(today, 1),
-    to: existing?.to ?? addDays(today, 1),
+    from: existing?.from ?? start,
+    to: existing?.to ?? start,
     reason: existing?.reason ?? '',
     vendor: existing?.vendor ?? '',
     blocksBookings: existing?.blocksBookings ?? true,
@@ -44,9 +49,8 @@ export function MaintenanceDialog({ state, record: existing, yachtId, onClose, o
     setForm((f) => ({ ...f, ...patch }))
     setError(null)
   }
-  // Connected, a window's first day and kind stay as made, and it has no vendor.
+  // Connected, a window has no kind of work or vendor, and always blocks bookings.
   const details = canStore('maintenanceDetails')
-  const fixed = Boolean(existing) && !details
 
   const valid = form.from && form.to && form.from <= form.to
   const affected = valid ? bookingsInRange(state, { yachtIds: [form.yachtId], from: form.from, to: form.to }) : []
@@ -76,7 +80,7 @@ export function MaintenanceDialog({ state, record: existing, yachtId, onClose, o
       onClose={onClose}
       size="wide"
       title={existing ? 'Change maintenance window' : 'Schedule maintenance'}
-      description="All-day, in the yacht’s local time. A blocking window stops new bookings on those days."
+      description={details ? 'All-day, in the yacht’s local time. A blocking window stops new bookings on those days.' : 'All-day, in the yacht’s local time. It stops new bookings on those days.'}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -95,18 +99,19 @@ export function MaintenanceDialog({ state, record: existing, yachtId, onClose, o
               ))}
             </Select>
           </Field>
-          <Field label="Kind of work" required>
-            <Select value={form.kind} disabled={fixed} onChange={(e) => set({ kind: /** @type {keyof typeof MAINTENANCE_KINDS} */ (e.target.value) })}>
-              {Object.entries(MAINTENANCE_KINDS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="First day" required>
+          {details && (
+            <Field label="Kind of work" required>
+              <Select value={form.kind} onChange={(e) => set({ kind: /** @type {keyof typeof MAINTENANCE_KINDS} */ (e.target.value) })}>
+                {Object.entries(MAINTENANCE_KINDS).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="First day" required className={details ? undefined : 'col-start-1'}>
             <Input
               type="date"
               value={form.from}
-              disabled={fixed}
               min={existing && existing.from < today ? existing.from : today}
               onChange={(e) => set({ from: e.target.value, to: form.to < e.target.value ? e.target.value : form.to })}
             />
@@ -124,13 +129,14 @@ export function MaintenanceDialog({ state, record: existing, yachtId, onClose, o
             <Input value={form.vendor} onChange={(e) => set({ vendor: e.target.value })} placeholder="e.g. Gulf Marine Diesel" />
           </Field>
         )}
-        {fixed && <p className="-mt-1 text-xs text-muted">The booking service keeps a window’s first day and kind as made — to change those, cancel it and schedule another.</p>}
-        <Checkbox
-          label="Block bookings on these days"
-          description="Turn off for work that doesn’t take the hull out — an evening survey at the dock, say. It is still recorded."
-          checked={form.blocksBookings}
-          onChange={(e) => set({ blocksBookings: e.target.checked })}
-        />
+        {details && (
+          <Checkbox
+            label="Block bookings on these days"
+            description="Turn off for work that doesn’t take the hull out — an evening survey at the dock, say. It is still recorded."
+            checked={form.blocksBookings}
+            onChange={(e) => set({ blocksBookings: e.target.checked })}
+          />
+        )}
 
         {overlaps.length > 0 && (
           <Notice tone="warning">
@@ -138,7 +144,7 @@ export function MaintenanceDialog({ state, record: existing, yachtId, onClose, o
           </Notice>
         )}
 
-        {valid && <AffectedBookings views={affected} blocks={form.blocksBookings} onNavigate={onClose} />}
+        {valid && <AffectedBookings views={affected} blocks={form.blocksBookings} />}
 
         {error && <Notice tone="critical">{error}</Notice>}
       </form>

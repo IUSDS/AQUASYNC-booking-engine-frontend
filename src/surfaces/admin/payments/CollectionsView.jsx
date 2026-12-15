@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { Panel, PanelHead } from '../../../ui/Panel'
 import { Button } from '../../../ui/Button'
 import { Icon } from '../../../ui/Icon'
@@ -10,6 +9,7 @@ import { retryCharge, runCollectionSweep, sendPaymentLink } from '../../../api/p
 import { RETRY_DAYS, declineWords, dueSoon, overdueQueue, sweepPlan } from '../../../domain/payments'
 import { formatMoney } from '../../../domain/money'
 import { formatCalendarDate, formatDateTime, localDate, relativeDay } from '../../../domain/time'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * Instalments (Screen 23 "payment schedule sweep results; overdue queue",
@@ -101,9 +101,9 @@ export function CollectionsView({ state }) {
               {overdue.map((x) => (
                 <tr key={`${x.booking.id}-${x.line.id}`}>
                   <Td>
-                    <Link to={`/bookings/${x.booking.id}/payments`} className="font-medium text-accent hover:underline">
+                    <BookingLink bookingId={x.booking.id} tab="payments" className="font-medium text-accent hover:underline">
                       {x.booking.id}
-                    </Link>
+                    </BookingLink>
                     <CellSub>
                       {x.contact?.name} · departs {relativeDay(localDate(x.booking.starts_at, x.booking.timezone), today)}
                     </CellSub>
@@ -189,9 +189,9 @@ export function CollectionsView({ state }) {
               {soon.map((x) => (
                 <tr key={`${x.booking.id}-${x.line.id}`}>
                   <Td>
-                    <Link to={`/bookings/${x.booking.id}/payments`} className="font-medium text-accent hover:underline">
+                    <BookingLink bookingId={x.booking.id} tab="payments" className="font-medium text-accent hover:underline">
                       {x.booking.id}
-                    </Link>
+                    </BookingLink>
                     <CellSub>{x.contact?.name}</CellSub>
                   </Td>
                   <Td className="tabular-nums">

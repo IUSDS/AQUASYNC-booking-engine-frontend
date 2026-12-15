@@ -9,6 +9,7 @@ import { formatMoney } from '../../../domain/money'
 import { formatTime, localDate, zoneLabel } from '../../../domain/time'
 import { describeParty } from '../bookings/detail/words'
 import { cx } from '../../../lib/cx'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * One departure on the day sheet: when, which hull, which tour, who crews it —
@@ -134,9 +135,9 @@ function PartyRow({ party, today, perms, onNoShow }) {
         </p>
         <p className="mt-1 text-[13px] text-muted">
           {perms.openBooking ? (
-            <Link to={`/bookings/${b.id}`} className="font-medium text-accent hover:underline">
+            <BookingLink bookingId={b.id} className="font-medium text-accent hover:underline">
               {b.id}
-            </Link>
+            </BookingLink>
           ) : (
             <span className="font-medium text-ink-soft">{b.id}</span>
           )}{' '}

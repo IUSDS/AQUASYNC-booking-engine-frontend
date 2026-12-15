@@ -30,6 +30,16 @@ import { del, get, newIdempotencyKey, post, put } from './http'
  * @typedef {ReturnType<typeof httpWidgetApi>} WidgetApi
  */
 
+/**
+ * A document's signing page, `/v2/sign/{token}`, on this site. The API writes
+ * the link on a host of its own, which in production is still
+ * `http://localhost:8000` (December 2026), so only the link's token is used:
+ * this origin passes `/v2` through to the API everywhere the console runs.
+ *
+ * @param {string} link The API's `sign_url`, or the token alone.
+ */
+export const signPage = (link) => `${location.origin}/v2/sign/${link.split('/').pop()}`
+
 /** @param {string} key */
 export function httpWidgetApi(key) {
   const base = `/v2/public/widgets/${encodeURIComponent(key)}`
@@ -95,7 +105,7 @@ export function httpWidgetApi(key) {
     myOrder: (orderToken) => get(`${base}/orders/me`, { tenant: false, headers: { 'X-Order-Token': orderToken } }),
     /** A new order link by email. Answers the same whether or not the details match. @param {{ reference: string, email: string }} body */
     accessLink: (body) => post(`${base}/orders/access-link`, body, open),
-    /** Count a view of the widget, for its statistics. @param {'view'} type */
+    /** Count a visit for the widget's statistics: the page opened, or the guest's first pick. @param {'view' | 'journey_started'} type */
     event: (type) => post(`${base}/events`, { type }, open),
   }
 }

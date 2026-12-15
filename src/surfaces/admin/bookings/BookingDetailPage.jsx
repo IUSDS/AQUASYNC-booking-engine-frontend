@@ -1,41 +1,17 @@
-import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../../../ui/PageHeader'
-import { YachtPreview } from '../../../components/YachtPreview'
-import { Tabs } from '../../../ui/Tabs'
 import { Panel } from '../../../ui/Panel'
-import { Button } from '../../../ui/Button'
-import { Icon } from '../../../ui/Icon'
-import { canAccess } from '../layout/navigation'
 import { EmptyState } from '../../../ui/EmptyState'
 import { TextLink } from '../../../ui/TextLink'
-import { StatusBadge } from '../../../components/StatusBadge'
 import { useWorkspace } from '../../../hooks/useWorkspace'
-import { useToast } from '../../../hooks/useToast'
+import { bookingPath } from '../../../hooks/useBookingQuickView'
 import { bookingView } from '../../../domain/bookings'
-import { formatDateTime } from '../../../domain/time'
-import { tabsForRole, permissionsFor } from './detail/tabs'
-import { BookingAlerts } from './detail/BookingAlerts'
-import { BookingActions } from './detail/BookingActions'
-import { OverviewTab } from './detail/OverviewTab'
-import { GuestsTab } from './detail/GuestsTab'
-import { PaymentsTab } from './detail/PaymentsTab'
-import { DocumentsTab } from './detail/DocumentsTab'
-import { CrewTab } from './detail/CrewTab'
-import { TimelineTab } from './detail/TimelineTab'
-import { BookingDialogs } from './dialogs/BookingDialogs'
-import { ApiDocumentsTab } from './detail/ApiDocumentsTab'
+import { bookingTabs } from './detail/tabs'
+import { BOOKING_MODULES, bookingHeading, findBooking, useBookingHydration } from './detail/record'
+import { BookingBadges, BookingLinks } from './detail/BookingHeader'
+import { BookingBody } from './detail/BookingBody'
 import { ModuleLoad } from '../../../components/ModuleLoad'
-import { CONNECTED, canStore, waitingOn } from '../../../api/source'
-
-const TAB_COMPONENTS = {
-  overview: OverviewTab,
-  guests: GuestsTab,
-  payments: PaymentsTab,
-  documents: DocumentsTab,
-  crew: CrewTab,
-  timeline: TimelineTab,
-}
+import { waitingOn } from '../../../api/source'
 
 /**
  * Booking Detail (PRD §11.3 Screen 20) — the screen every role converges on.
@@ -49,15 +25,17 @@ const TAB_COMPONENTS = {
  * accepting the quote advances this same record rather than creating another
  * (v2.1).
  *
+ * Elsewhere in the console a booking opens over the page instead — the quick
+ * view (BookingQuickView.jsx) — with this page one click away. Both show the
+ * same body (detail/BookingBody.jsx).
+ *
  * Connected, the booking is read again in full when it's opened — its price
  * lines and timeline aren't in the list — and the Documents tab is the
  * booking service's documents.
- *
- * @typedef {{ kind: string, payload?: any } | null} DialogState
  */
 export function BookingDetailPage() {
   const state = useWorkspace()
-  const waiting = waitingOn(state, ['bookings', 'quotes', 'customers', 'yachts', 'offerings', 'tourTypes', 'crew', 'crewRules'])
+  const waiting = waitingOn(state, BOOKING_MODULES)
   if (waiting) return <ModuleLoad {...waiting} />
   return <BookingDetail />
 }
@@ -66,20 +44,9 @@ function BookingDetail() {
   const { bookingId = '', tab = '' } = useParams()
   const state = useWorkspace()
   const navigate = useNavigate()
-  const toast = useToast()
-  const [dialog, setDialog] = useState(/** @type {DialogState} */ (null))
+  const booking = findBooking(state, bookingId)
+  useBookingHydration(booking)
 
-  // A departure on the calendar links a booking by the service's id.
-  const booking = state.bookings.find((b) => b.id === bookingId || b.api?.id === bookingId)
-  const apiId = booking?.api?.id ?? null
-  const isQuoteRecord = booking?.status === 'quote'
-  useEffect(() => {
-    if (!CONNECTED || !apiId) return
-    const read = isQuoteRecord ? import('../../../api/bookingRecords').then((m) => m.hydrateQuote(apiId)) : import('../../../api/bookingRecords').then((m) => m.hydrateBooking(apiId))
-    read.then((r) => {
-      if (!r.ok) toast(`Some of this booking didn’t load: ${r.error}`)
-    })
-  }, [apiId, isQuoteRecord, toast])
   if (!booking) {
     return (
       <Panel className="mt-2">
@@ -91,97 +58,24 @@ function BookingDetail() {
   }
 
   const role = state.session.role
-  // Connected, a booking has a party size rather than named guests.
-  const tabs = tabsForRole(role).filter((t) => t.key !== 'guests' || canStore('guestList'))
+  const tabs = bookingTabs(role)
   const current = tabs.find((t) => t.path === tab)
-  if (!current) {
-    const first = tabs[0]
-    return <Navigate to={`/bookings/${bookingId}${first.path ? `/${first.path}` : ''}`} replace />
-  }
+  if (!current) return <Navigate to={bookingPath(bookingId, tabs[0].path)} replace />
 
   const view = bookingView(booking, state)
-  const perms = permissionsFor(role)
-  const open = (/** @type {string} */ kind, /** @type {any} */ payload) => setDialog({ kind, payload })
-  const Tab = current.key === 'documents' && booking.api?.kind === 'booking' ? ApiDocumentsTab : TAB_COMPONENTS[/** @type {keyof typeof TAB_COMPONENTS} */ (current.key)]
-  const props = { booking, view, state, perms, open }
+  const heading = bookingHeading(booking, view)
 
   return (
     <>
-      <Link
-        to="/bookings"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-      >
+      <Link to="/bookings" className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
         <span aria-hidden="true">‹</span> All bookings
       </Link>
 
-      <PageHeader
-        className="mt-4"
-        eyebrow={`${booking.id} · ${view.channelLabel}`}
-        title={view.customer?.name ?? booking.contact?.name}
-        sub={`${view.experience?.name} on ${view.yacht?.name} · ${formatDateTime(booking.starts_at, booking.timezone)}`}
-        actions={
-          <>
-            {canAccess(role, 'customers') && view.customer && (
-              <Button as={Link} to={`/customers/${booking.customerId}`}>
-                <Icon name="person" size={16} />
-                Customer record
-              </Button>
-            )}
-            {canAccess(role, 'calendar') && (
-              // The day on the yacht's lane: the trip with its setup and turnaround, and what's either side of it.
-              <Button as={Link} to={`/calendar?date=${view.date}&yacht=${booking.yachtId}`}>
-                <Icon name="calendar" size={16} />
-                View on calendar
-              </Button>
-            )}
-          </>
-        }
-      >
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          <StatusBadge status={view.statusLabel} />
-          {view.paymentLabel && <StatusBadge status={view.paymentLabel} />}
-          {view.flagged && <StatusBadge status="Needs re-accommodation" />}
-          {booking.status !== 'quote' && !view.documentsComplete && ['confirmed', 'checked_in'].includes(booking.status) && (
-            <StatusBadge status="Documents pending" />
-          )}
-        </div>
+      <PageHeader className="mt-4" eyebrow={heading.eyebrow} title={heading.title} sub={heading.sub} actions={<BookingLinks booking={booking} view={view} role={role} />}>
+        <BookingBadges booking={booking} view={view} className="mt-4 flex flex-wrap gap-1.5" />
       </PageHeader>
 
-      <BookingAlerts {...props} />
-
-      {view.yacht && <YachtPreview yacht={view.yacht} className="mb-6" />}
-
-      <Tabs
-        label="Booking sections"
-        className="mb-6"
-        items={tabs.map((t) => ({
-          key: t.key,
-          label: t.label,
-          to: `/bookings/${booking.id}${t.path ? `/${t.path}` : ''}`,
-          end: true,
-        }))}
-      />
-
-      <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-5 max-[1100px]:grid-cols-1">
-        <div className="min-w-0">
-          <Tab {...props} />
-        </div>
-        <BookingActions {...props} />
-      </div>
-
-      <BookingDialogs
-        dialog={dialog}
-        booking={booking}
-        view={view}
-        state={state}
-        onClose={() => setDialog(null)}
-        onOpen={open}
-        onDone={(message, nextId) => {
-          setDialog(null)
-          toast(message)
-          if (nextId && nextId !== booking.id) navigate(`/bookings/${nextId}`)
-        }}
-      />
+      <BookingBody key={booking.id} booking={booking} view={view} state={state} tabs={tabs} current={current} onMoved={(nextId) => navigate(bookingPath(nextId))} />
     </>
   )
 }

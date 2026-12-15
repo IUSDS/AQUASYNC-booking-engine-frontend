@@ -4,11 +4,11 @@ import { Icon } from '../../../ui/Icon'
 import { newIdempotencyKey } from '../../../api/http'
 import { useRemote } from './widgetApi'
 import { cash } from './format'
-import { readOrder, readSession, writeSession } from './order'
+import { orderLink, readOrder, readSession, writeSession } from './order'
 import { CategoriesStep, DetailsStep, OfferingsStep, RegionsStep } from './Discover'
 import { DateStep, OptionsStep } from './BookSteps'
 import { CartStep, CheckoutStep, CustomerStep } from './CartSteps'
-import { AccessLinkForm, OrderSummary } from './OrderSteps'
+import { AccessLinkForm, OrderSummary, SaveLink } from './OrderSteps'
 
 /**
  * A booking widget, as a guest goes through it (Booking Engine Phases 1–3
@@ -26,7 +26,8 @@ import { AccessLinkForm, OrderSummary } from './OrderSteps'
  * Asking to book places the order: every trip is booked on hold in one go,
  * or none is, and nothing is charged — the team confirms each trip and
  * arranges payment. The order's own token, shown once, opens the guest's
- * order page (`/book/{key}/order`); the cart's token is then let go.
+ * order page (`/book/{key}/order`), so its link is theirs to save there and
+ * then; the cart's token is then let go.
  *
  * @typedef {import('../../../api/widgetPublic').WidgetApi} WidgetApi
  * @typedef {{ step: 'regions' }
@@ -49,13 +50,19 @@ const mayHaveLanded = (r) => ['NETWORK_ERROR', 'TIMEOUT', 'SERVER_ERROR', 'BUSY'
 const readToken = readSession
 const writeToken = writeSession
 
-/** A cart that is gone — lapsed, or never this widget's. @param {any} r */
-const cartGone = (r) => !r.ok && (r.code === 'CART_EXPIRED' || r.code === 'CART_TOKEN_REQUIRED' || (r.status === 404 && /cart/i.test(r.error)))
+/** A cart that is gone — lapsed, or never this widget's. The API's 404 says which thing it couldn't find. @param {any} r */
+const cartGone = (r) => !r.ok && (r.code === 'CART_EXPIRED' || r.code === 'CART_TOKEN_REQUIRED' || (r.status === 404 && /^cart not found/i.test(r.error)))
+
+/** A trip no longer in the cart, the cart itself still there: taken out in another tab, or by a try whose answer was lost. @param {any} r */
+const itemGone = (r) => !r.ok && r.status === 404 && /^cart item/i.test(r.error)
+
+/** The steps a guest reaches by picking something — the first one starts their journey, for the widget's statistics. */
+const PICKED = new Set(['categories', 'offerings', 'details', 'date', 'options'])
 
 /**
- * @param {{ api: WidgetApi, config: any, page?: boolean, embedded?: boolean }} props `page`: the journey is the whole page (scroll it to the top on a new step); otherwise it sits inside another screen (the console's preview).
+ * @param {{ api: WidgetApi, config: any, page?: boolean, embedded?: boolean, onStart?: () => void }} props `page`: the journey is the whole page (scroll it to the top on a new step); otherwise it sits inside another screen (the console's preview). `onStart`: the guest's first pick, which a step that skips itself isn't.
  */
-export function Journey({ api, config, page = true, embedded = false }) {
+export function Journey({ api, config, page = true, embedded = false, onStart }) {
   const s = config.settings
   const calendarFirst = config.widget_type === 'calendar'
   const [stack, setStack] = useState(/** @type {View[]} */ ([{ step: 'regions' }]))
@@ -76,12 +83,13 @@ export function Journey({ api, config, page = true, embedded = false }) {
 
   /** @param {View} v */
   const go = (v) => {
+    if (PICKED.has(v.step)) onStart?.()
     setFailure(null)
     setMessage(null)
     setStack((st) => [...st, v])
   }
-  /** @param {View} v */
-  const replace = (v) => setStack((st) => [...st.slice(0, -1), v])
+  /** A step with one choice, moving on by itself. Its answer can land just after this tab's earlier order has taken its place, and mustn't take it back. @param {View} v */
+  const replace = (v) => setStack((st) => (st[st.length - 1].step === 'order' ? st : [...st.slice(0, -1), v]))
   const back =
     stack.length > 1
       ? () => {
@@ -96,19 +104,48 @@ export function Journey({ api, config, page = true, embedded = false }) {
     setCart(null)
   }
 
-  // The cart this tab started earlier, if it's still there — or the order it became.
-  useRemote(token ? `cart:${token}` : null, () => api.getCart(/** @type {string} */ (token)), async (r) => {
-    if (r.ok && r.data?.status && r.data.status !== 'open') {
+  /**
+   * The cart turns out to be closed. A booked one answers just as a lapsed one
+   * does, so its order is asked for before the token is let go: if the answer
+   * to placing it never arrived, this is the only way the guest learns it's
+   * booked. `unknown` is when that couldn't be asked either; the token stays.
+   *
+   * @param {any} r
+   * @returns {Promise<'ordered' | 'gone' | 'unknown'>}
+   */
+  const closeCart = async (r) => {
+    if (r.code === 'CART_EXPIRED') {
       const placed = await api.cartOrder(/** @type {string} */ (token))
       if (placed.ok) {
         setOrder(readOrder(placed.data))
+        setFailure(null)
         setStack([{ step: 'order' }])
-      } else forget()
-    } else if (r.ok) setCart(r.data)
-    else if (cartGone(r)) forget()
+        return 'ordered'
+      }
+      if (mayHaveLanded(placed)) return 'unknown'
+    }
+    forget()
+    return 'gone'
+  }
+  /** The cart closed under a guest who was using it: its order, or an empty cart that says why. @param {any} r */
+  const lost = async (r) => {
+    const now = await closeCart(r)
+    if (now === 'unknown') return setFailure(r)
+    if (now === 'ordered') return
+    setFailure(null)
+    setMessage('Your cart is only kept for a while, and this one has lapsed. Nothing was booked: choose your trip again.')
+    setStack([{ step: 'regions' }, { step: 'cart' }])
+  }
+
+  // The cart this tab started earlier, if it's still there — or the order it became.
+  useRemote(token ? `cart:${token}` : null, () => api.getCart(/** @type {string} */ (token)), (r) => {
+    if (r.ok) setCart(r.data)
+    else if (cartGone(r)) void closeCart(r)
   })
 
-  const checkout = useRemote(view.step === 'checkout' && token ? `checkout:${token}` : null, () => api.checkout(/** @type {string} */ (token)))
+  const checkout = useRemote(view.step === 'checkout' && token ? `checkout:${token}` : null, () => api.checkout(/** @type {string} */ (token)), (r) => {
+    if (cartGone(r)) void lost(r)
+  })
 
   // A new step starts at its top — and, embedded, the host page brings the frame into view.
   useEffect(() => {
@@ -132,9 +169,10 @@ export function Journey({ api, config, page = true, embedded = false }) {
     setFailure(null)
     let r = token ? (editing ? await api.replaceItem(token, editing, quote.quote_id) : await api.addItem(token, quote.quote_id)) : await api.createCart(quote.quote_id)
     if (token && cartGone(r)) {
-      forget()
-      r = await api.createCart(quote.quote_id)
-    }
+      const now = await closeCart(r)
+      if (now === 'ordered') return setBusy(null)
+      if (now === 'gone') r = await api.createCart(quote.quote_id)
+    } else if (token && editing && itemGone(r)) r = await api.addItem(token, quote.quote_id)
     // The same departure is already there: the guest has changed their mind about it, so it takes this quote.
     if (!r.ok && r.code === 'ALREADY_IN_CART' && r.problem?.item_id && token) {
       r = await api.replaceItem(token, r.problem.item_id, quote.quote_id)
@@ -162,9 +200,11 @@ export function Journey({ api, config, page = true, embedded = false }) {
   const remove = async (item) => {
     if (!token) return
     setBusy(item.item_id)
-    const r = await api.removeItem(token, item.item_id)
+    let r = await api.removeItem(token, item.item_id)
+    // Already out of the cart: that's what was asked for, so show the cart as it is now.
+    if (itemGone(r)) r = await api.getCart(token)
     setBusy(null)
-    if (cartGone(r)) return forget()
+    if (cartGone(r)) return lost(r)
     if (!r.ok) return setFailure(r)
     keepCart(r.data)
     if (view.step === 'checkout') checkout.reload()
@@ -179,6 +219,7 @@ export function Journey({ api, config, page = true, embedded = false }) {
     setMessage(null)
     const r = await api.refreshItem(token, item.item_id)
     setBusy(null)
+    if (cartGone(r)) return lost(r)
     if (!r.ok) return setFailure(r)
     keepCart(r.data)
     const f = r.data.refreshed
@@ -202,7 +243,7 @@ export function Journey({ api, config, page = true, embedded = false }) {
     setBusy(null)
     if (!r.ok) {
       if (!mayHaveLanded(r)) orderKey.current = null
-      if (cartGone(r)) return forget()
+      if (cartGone(r)) return lost(r)
       if (r.code === 'CART_NOT_READY' || r.code === 'CART_CHANGED') {
         setMessage(r.code === 'CART_CHANGED' ? 'Your cart changed while you were booking. Check it again, then book.' : 'Something in your cart needs attention first.')
         checkout.reload()
@@ -246,7 +287,7 @@ export function Journey({ api, config, page = true, embedded = false }) {
     setFailure(null)
     const r = await api.setCustomer(token, details)
     setBusy(null)
-    if (cartGone(r)) return forget()
+    if (cartGone(r)) return lost(r)
     if (!r.ok) return setFailure(r)
     if (r.data?.items) keepCart(r.data)
     else setCart((/** @type {any} */ c) => ({ ...c, customer: r.data }))
@@ -344,18 +385,22 @@ export function Journey({ api, config, page = true, embedded = false }) {
       {view.step === 'order' && order && (
         <OrderSummary order={order} onAnother={startOver}>
           {order.token ? (
-            <p className="rounded-card border border-[#e3e9f2] bg-white p-4 text-[13px]">
-              <span className="font-semibold">Your order page.</span> Keep its link: it’s how you come back to this order. Don’t share it.{' '}
-              <Link to={`/book/${encodeURIComponent(api.key)}/order?token=${encodeURIComponent(order.token)}${embedded ? '&embed=1' : ''}`} className="font-medium text-accent hover:underline">
+            <section className="rounded-card border border-[#e3e9f2] bg-white p-4 text-[13px]" aria-labelledby="link-heading">
+              <h2 id="link-heading" className="font-semibold">
+                Save your order page
+              </h2>
+              <p className="mt-1 mb-3 text-muted">This private link is how you come back to this order, to sign its documents and see when it’s confirmed. Copy it before you close this page, and don’t share it.</p>
+              <SaveLink link={orderLink(api.key, order.token)} shown />
+              <Link to={`/book/${encodeURIComponent(api.key)}/order?token=${encodeURIComponent(order.token)}${embedded ? '&embed=1' : ''}`} className="mt-3 inline-block font-medium text-accent hover:underline">
                 Open your order page
               </Link>
-            </p>
+            </section>
           ) : (
             <section className="rounded-card border border-[#e3e9f2] bg-white p-4 text-[13px]" aria-labelledby="link-heading">
               <h2 id="link-heading" className="font-semibold">
-                Need your order page?
+                Coming back to this order
               </h2>
-              <p className="mt-1 mb-3 text-muted">We can email you a private link to it.</p>
+              <p className="mt-1 mb-3 text-muted">It stays here while this tab is open. To open it anywhere else, ask for a private link to it. Keep your booking references too: the team can look your trips up with them.</p>
               <AccessLinkForm api={api} reference={order.reference ?? ''} />
             </section>
           )}

@@ -15,18 +15,15 @@ import { useWorkspace } from '../../../../hooks/useWorkspace'
 import { useToast } from '../../../../hooks/useToast'
 import { allYachts, isLive } from '../../../../domain/bookings'
 import { blackoutView, lastService, serviceDue, windowView } from '../../../../domain/fleet'
-import { MAINTENANCE_KINDS, blockOn, isOpenWindow, windowDays, windowLabel, windowState } from '../../../../domain/yachts'
+import { blockOn, isOpenWindow, maintenanceLabel, windowDays, windowLabel, windowState } from '../../../../domain/yachts'
 import { formatMoney } from '../../../../domain/money'
 import { formatCalendarDate } from '../../../../domain/time'
-import { canDeleteWindow, cancelMaintenance, deleteMaintenance, deleteServiceEntry, liftBlackout } from '../../../../api/fleet'
+import { canDeleteWindow } from '../../../../api/fleet'
 import { canStore, loadState } from '../../../../api/source'
 import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { fleetPermissions } from '../permissions'
 import { FleetTabs } from '../FleetTabs'
-import { MaintenanceDialog } from './MaintenanceDialog'
-import { ServiceDialog } from './ServiceDialog'
-import { BlackoutDialog } from './BlackoutDialog'
-import { ReasonDialog } from '../../../../ui/ReasonDialog'
+import { MaintenanceDialogs } from './MaintenanceDialogs'
 import { liveParams } from '../../../../lib/url'
 
 const VIEWS = [
@@ -36,7 +33,7 @@ const VIEWS = [
 ]
 
 /**
- * @typedef {{ kind: 'maintenance'|'editWindow'|'signoff'|'cancelWindow'|'deleteWindow'|'blackout'|'editBlackout'|'lift'|'log'|'deleteLog', record?: any } | null} DialogState
+ * @typedef {import('./MaintenanceDialogs').FleetDialog} DialogState
  */
 
 /**
@@ -366,71 +363,7 @@ export function MaintenancePage() {
         </>
       )}
 
-      {(dialog?.kind === 'maintenance' || dialog?.kind === 'editWindow') && (
-        <MaintenanceDialog state={state} record={dialog.record} yachtId={yachtFilter} onClose={close} onDone={done} />
-      )}
-      {(dialog?.kind === 'signoff' || dialog?.kind === 'log') && (
-        <ServiceDialog state={state} record={dialog.record} yachtId={yachtFilter} onClose={close} onDone={done} />
-      )}
-      {(dialog?.kind === 'blackout' || dialog?.kind === 'editBlackout') && (
-        <BlackoutDialog state={state} record={dialog.record} onClose={close} onDone={done} />
-      )}
-      {dialog?.kind === 'cancelWindow' && (
-        <ReasonDialog
-          title="Cancel this window?"
-          description={`${yachts.find((y) => y.id === dialog.record.yachtId)?.name} · ${windowLabel(dialog.record)}`}
-          notice="The dates open for booking again. The window stays in the history with your reason. Bookings it flagged keep their task until staff close it — each one will say the cause has gone."
-          label="Why is the work off?"
-          askReason={canStore('maintenanceDetails')}
-          confirmLabel="Cancel window"
-          onConfirm={(reason) => cancelMaintenance(dialog.record.id, { reason })}
-          onClose={close}
-          onDone={() => done('Maintenance window cancelled')}
-        />
-      )}
-      {dialog?.kind === 'deleteWindow' && (
-        <ReasonDialog
-          title="Delete this window?"
-          description={`${yachts.find((y) => y.id === dialog.record.yachtId)?.name} · ${windowLabel(dialog.record)}`}
-          notice="For a window scheduled by mistake: it hasn’t started, so it can go for good and the dates open for booking again. To keep it in the yacht’s history, cancel it instead."
-          tone="warning"
-          label=""
-          askReason={false}
-          confirmLabel="Delete window"
-          confirmVariant="destructive"
-          onConfirm={() => deleteMaintenance(dialog.record.id)}
-          onClose={close}
-          onDone={() => done('Maintenance window deleted')}
-        />
-      )}
-      {dialog?.kind === 'deleteLog' && (
-        <ReasonDialog
-          title="Delete this service entry?"
-          description={`${yachts.find((y) => y.id === dialog.record.yachtId)?.name} · ${formatCalendarDate(dialog.record.date, 'medium')} · ${dialog.record.work}`}
-          notice={`For an entry made in error — the wrong yacht, or logged twice. It can’t be undone.${dialog.record.windowId ? ' The maintenance window it signed off stays completed.' : ''}`}
-          tone="warning"
-          label=""
-          askReason={false}
-          confirmLabel="Delete entry"
-          confirmVariant="destructive"
-          onConfirm={() => deleteServiceEntry(dialog.record.id)}
-          onClose={close}
-          onDone={() => done('Service entry deleted')}
-        />
-      )}
-      {dialog?.kind === 'lift' && (
-        <ReasonDialog
-          title={`Lift ${dialog.record.name}?`}
-          description={windowLabel(dialog.record)}
-          notice={canStore('blackoutDetails') ? 'The dates open for booking again. The blackout stays on record with your reason.' : 'The dates open for booking again. The booking service doesn’t keep a lifted blackout.'}
-          label="Why is it lifted?"
-          askReason={canStore('blackoutDetails')}
-          confirmLabel="Lift blackout"
-          onConfirm={(reason) => liftBlackout(dialog.record.id, { reason })}
-          onClose={close}
-          onDone={() => done('Blackout lifted')}
-        />
-      )}
+      <MaintenanceDialogs state={state} dialog={dialog} yachtId={yachtFilter} onClose={close} onDone={done} />
     </>
   )
 }
@@ -466,7 +399,7 @@ function WindowsTable({ rows, today, canAct, canDelete = () => false, onAct, emp
             <tr key={w.id} className="hover:bg-row-hover/70">
               <Td>
                 <Link to={`/fleet/${w.yachtId}`} className="font-medium hover:text-accent hover:underline">{yacht?.name}</Link>
-                <CellSub>{MAINTENANCE_KINDS[/** @type {keyof typeof MAINTENANCE_KINDS} */ (w.kind)]}</CellSub>
+                {canStore('maintenanceDetails') && <CellSub>{maintenanceLabel(w)}</CellSub>}
               </Td>
               <Td className="whitespace-nowrap">
                 {windowLabel(w)}

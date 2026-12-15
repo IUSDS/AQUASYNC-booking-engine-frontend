@@ -3,12 +3,21 @@ import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import process from 'node:process'
 import { defineConfig, loadEnv } from 'vite'
+import { PASSWORD_MIN } from './server/gate.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  if (process.env.VERCEL_ENV === 'production') checkDeployment(env)
+
   // The Booking Engine API. 127.0.0.1, not localhost: Node can resolve
-  // localhost to IPv6 ::1, and uvicorn listens on IPv4 only.
-  const backend = loadEnv(mode, process.cwd(), '').BACKEND_URL || 'http://127.0.0.1:8000'
+  // localhost to IPv6 ::1, and uvicorn listens on IPv4 only. A deployed API
+  // also needs its admin key, added here so the browser never has it.
+  const backend = {
+    target: env.BACKEND_URL || 'http://127.0.0.1:8000',
+    changeOrigin: true,
+    headers: env.ADMIN_API_KEY ? { 'X-Admin-Key': env.ADMIN_API_KEY } : undefined,
+  }
 
   return {
     plugins: [
@@ -17,9 +26,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
     ],
     server: {
-      // The API sends no CORS headers, so the browser calls this origin's
-      // /v2 and /health and the dev server forwards them. `vite preview`
-      // inherits the same proxy.
+      // The API doesn't answer other origins, so the browser calls this
+      // origin's /v2 and /health and the dev server forwards them. `vite
+      // preview` inherits the same proxy; a deployment has server/proxy.js.
       proxy: {
         '/v2': backend,
         '/health': backend,
@@ -47,3 +56,17 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+/**
+ * Stop a production build on Vercel that is missing a setting. Without one it
+ * would still build, and go live as the sample workspace or a locked console.
+ *
+ * @param {Record<string, string | undefined>} env
+ */
+function checkDeployment(env) {
+  const missing = ['BACKEND_URL', 'ADMIN_API_KEY', 'VITE_COMPANY_ID', 'CONSOLE_PASSWORD'].filter((name) => !env[name])
+  if (missing.length) throw new Error(`Set ${missing.join(', ')} for Production in the Vercel project’s environment variables, then deploy again. See DEPLOY.md.`)
+  if ((env.CONSOLE_PASSWORD ?? '').length < PASSWORD_MIN) throw new Error(`CONSOLE_PASSWORD needs at least ${PASSWORD_MIN} characters: it is what keeps the live console private.`)
+  if (!/^https:\/\//.test(env.BACKEND_URL ?? '')) throw new Error('BACKEND_URL has to start with https:// — the admin key is sent to it.')
+  if (env.VITE_ADMIN_API_KEY || env.VITE_CONSOLE_PASSWORD) throw new Error('A VITE_ variable is public: it is written into the browser’s files. Name the key ADMIN_API_KEY and the password CONSOLE_PASSWORD.')
+}

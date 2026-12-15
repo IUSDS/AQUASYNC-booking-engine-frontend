@@ -10,7 +10,7 @@ import {
   AMENITY_GROUPS, HULL_TYPES, PROPULSIONS, choosable, formatCoordinates, isArchived, otherIds, resolveFleet, setupUses, toSlug,
 } from '../../../../domain/fleetSetup'
 import { deleteSetup, saveSetup, setArchived } from '../../../../api/fleetSetup'
-import { CONNECTED } from '../../../../api/source'
+import { CONNECTED, canStore } from '../../../../api/source'
 import { listJoin } from '../../../../lib/text'
 import { money, parseAmount, toAmountInput } from '../../../../domain/money'
 
@@ -309,13 +309,15 @@ function FleetForm({ state, draft, set, record }) {
   const gives = resolveFleet({ ...(record ?? {}), id: record?.id ?? '', regionId: draft.regionId || null, homeMarinaId: draft.homeMarinaId || null }, state)
   return (
     <>
-      <div className="grid grid-cols-[1fr_140px] gap-4 max-[600px]:grid-cols-1">
+      <div className={canStore('fleetCodes') ? 'grid grid-cols-[1fr_140px] gap-4 max-[600px]:grid-cols-1' : undefined}>
         <Field label="Fleet name" required>
           <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} autoComplete="off" autoFocus placeholder="e.g. Sarasota Sportfish" />
         </Field>
-        <Field label="Code" hint="Short, unique.">
-          <Input value={draft.code} onChange={(e) => set({ code: e.target.value })} maxLength={64} autoComplete="off" spellCheck={false} placeholder="e.g. SRQ" />
-        </Field>
+        {canStore('fleetCodes') && (
+          <Field label="Code" hint="Short, unique.">
+            <Input value={draft.code} onChange={(e) => set({ code: e.target.value })} maxLength={64} autoComplete="off" spellCheck={false} placeholder="e.g. SRQ" />
+          </Field>
+        )}
       </div>
       <Field label="Region">
         <Select value={draft.regionId} onChange={(e) => set({ regionId: e.target.value })}>
@@ -373,6 +375,15 @@ function CategoryForm({ draft, set, record }) {
           placeholder="e.g. Luxury motor yacht"
         />
       </Field>
+      {canStore('categoryDetails') && <CategoryDetails draft={draft} set={set} record={record} />}
+    </>
+  )
+}
+
+/** What only the sample workspace keeps about a category. @param {Pick<FormProps, 'draft' | 'set' | 'record'>} props */
+function CategoryDetails({ draft, set, record }) {
+  return (
+    <>
       <Field label="Slug" hint="How the booking site’s filters and links name it. Unique.">
         <Input value={draft.slug} onChange={(e) => set({ slug: e.target.value, slugEdited: true })} autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
       </Field>
@@ -417,21 +428,23 @@ function AmenityForm({ draft, set, record }) {
       <Field label="Amenity name" required>
         <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} autoComplete="off" autoFocus placeholder="e.g. Snorkel gear" />
       </Field>
-      <div className="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1">
-        <Field label="Group" hint="Where it’s listed on a yacht’s profile.">
-          <Select value={draft.group} onChange={(e) => set({ group: e.target.value })}>
-            {!record?.group && <option value="">Not grouped</option>}
-            {AMENITY_GROUPS.map((g) => (
-              <option key={g.value} value={g.value}>
-                {g.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Icon" hint="A name from the booking site’s icon set.">
-          <Input value={draft.icon} onChange={(e) => set({ icon: e.target.value })} maxLength={64} autoComplete="off" spellCheck={false} placeholder="e.g. snorkel" />
-        </Field>
-      </div>
+      {canStore('amenityDetails') && (
+        <div className="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1">
+          <Field label="Group" hint="Where it’s listed on a yacht’s profile.">
+            <Select value={draft.group} onChange={(e) => set({ group: e.target.value })}>
+              {!record?.group && <option value="">Not grouped</option>}
+              {AMENITY_GROUPS.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Icon" hint="A name from the booking site’s icon set.">
+            <Input value={draft.icon} onChange={(e) => set({ icon: e.target.value })} maxLength={64} autoComplete="off" spellCheck={false} placeholder="e.g. snorkel" />
+          </Field>
+        </div>
+      )}
       <Checkbox
         label="Customers can filter by it"
         description="On the booking site’s yacht search."

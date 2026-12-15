@@ -165,7 +165,7 @@ export function DetailsStep({ api, offeringId, onBack, onBook }) {
   const spec = o.yacht?.specifications ?? {}
   const facts = [
     ['Length', o.durations?.length > 1 ? o.durations.map((/** @type {any} */ d) => d.duration_label).join(' or ') : o.duration_label],
-    ['Guests', o.capacity.min_party_size > 1 ? `${o.capacity.min_party_size} to ${o.capacity.max_party_size}` : `Up to ${o.capacity.max_party_size}`],
+    ['Guests', `Up to ${o.capacity.max_party_size}`],
     ['The yacht', o.charter_mode === 'shared' ? 'Shared with other guests' : 'Yours alone'],
     ['Meet at', o.meeting_point?.name],
   ].filter(([, v]) => v)
@@ -223,7 +223,7 @@ export function DetailsStep({ api, offeringId, onBack, onBook }) {
                     </span>
                     <span className="shrink-0 text-muted">
                       {cash(a.price_cents, a.currency)}
-                      {a.per_guest ? ' per guest' : ''}
+                      {/^per_person/.test(a.price_basis) ? ' per guest' : a.price_basis === 'per_hour' ? ' per hour' : ''}
                     </span>
                   </li>
                 ))}

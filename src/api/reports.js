@@ -63,6 +63,23 @@ async function read(path, query, options, local) {
   return answer(() => local(getState()))
 }
 
+/**
+ * The tables saved reports and payouts live in are added to the booking
+ * service by hand, and until they are it answers 503 naming the file to run —
+ * no use to the person reading it here.
+ */
+const NOT_SET_UP = {
+  SAVED_REPORTS_NOT_READY: 'The booking service isn’t set up to keep saved reports yet.',
+  PAYOUTS_NOT_READY: 'The booking service isn’t set up to keep payouts yet.',
+}
+
+/** @param {Promise<HttpResult>} asked @returns {Promise<HttpResult>} */
+async function plainly(asked) {
+  const r = await asked
+  const words = r.ok ? undefined : NOT_SET_UP[/** @type {keyof typeof NOT_SET_UP} */ (r.code ?? '')]
+  return words ? { .../** @type {import('./http').HttpFailure} */ (r), error: words } : r
+}
+
 /** Never sent with an export: it is every row, and the format is CSV. @param {Query | undefined} q */
 const forExport = (q) => ({ ...q, limit: undefined, offset: undefined, format: 'csv' })
 
@@ -86,15 +103,11 @@ function report(path, local) {
 }
 
 /* ---------------------------------------------------------------------------
-   Not rebuilt: the overview, unsigned documents, payment reconciliation, and
-   bookings by customer (the old bookings-by-user, moved unchanged)
+   Not rebuilt: the overview, unsigned documents and payment reconciliation
 --------------------------------------------------------------------------- */
 
 /** The dashboard in one call. @param {Query} [q] @param {Options} [o] */
 export const overview = (q, o) => read('/overview', q, o, (s) => sample.overview(s, q ?? {}))
-
-/** What each customer buys — money in whole units, fees positive. @param {Query} [q] @param {Options} [o] */
-export const bookingsByCustomer = (q, o) => read('/bookings-by-customer', q, o, (s) => sample.bookingsByCustomer(s, q ?? {}))
 
 /** The signature chase list. @param {Query} [q] @param {Options} [o] */
 export const unsignedDocuments = (q, o) => read('/unsigned-documents', q, o, (s) => sample.unsignedDocuments(s, q ?? {}))
@@ -138,6 +151,9 @@ export const bookingsByUser = report('/bookings-by-user', sample.bookingsByUser)
 /** Money moved, credited to whoever made the booking. */
 export const salesByUser = report('/sales-by-user', sample.salesByUser)
 
+/** What each customer buys — money in whole units, fees positive. */
+export const bookingsByCustomer = report('/bookings-by-customer', sample.bookingsByCustomer)
+
 /* ---------------------------------------------------------------------------
    Operations
 --------------------------------------------------------------------------- */
@@ -151,7 +167,7 @@ export const cancelledColumns = (o) => read('/cancelled-bookings/columns', undef
 /** Cancelled bookings: paid, what the terms keep and owe, refunded, still owed, kept. */
 export const cancelled = report('/cancelled-bookings', sample.cancelled)
 
-/** Each crew member's trips and the bookings' money, split or in full. */
+/** Each crew member's trips, with the whole of each booking's money. */
 export const crew = report('/crew', sample.crew)
 
 /** Crew assignments and, where the schema keeps it, what was paid for them. */
@@ -197,41 +213,55 @@ export const payouts = report('/payouts', (s, q) => sample.payouts(s, payoutsOnR
 
 /** One payout and what it covers. @param {string} id @param {Options} [o] */
 export function payout(id, o) {
-  if (CONNECTED) return get(`/v2/admin/payouts/${encodeURIComponent(id)}`, { signal: o?.signal })
+  if (CONNECTED) return plainly(get(`/v2/admin/payouts/${encodeURIComponent(id)}`, { signal: o?.signal }))
   return Promise.resolve(answer(() => sample.payoutDetail(getState(), payoutsOnRecord(), id)))
+}
+
+/** The most payments the service lists at once. */
+export const PAYMENTS_LISTED = 500
+
+/**
+ * Payments that came in between two instants, newest first: what a payout
+ * could cover. The service doesn't say which are in a payout already (it
+ * refuses those when the payout is recorded) and has no list of refunds.
+ *
+ * @param {{ date_from: string, date_to: string }} q ISO instants, the second left out
+ * @param {Options} [o]
+ */
+export function paymentsIn(q, o) {
+  const query = { status: 'recorded', limit: PAYMENTS_LISTED, ...q }
+  if (CONNECTED) return get('/v2/payments', { query, signal: o?.signal })
+  return Promise.resolve(answer(() => sample.ledgerPayments(getState(), query)))
 }
 
 /**
  * Record a payout from a provider's statement. No payment provider is
  * connected, so nothing arrives by itself: staff type each one in, with the
- * provider's own payout id.
+ * provider's own payout id. A 409 `PAYOUT_CONFLICT` says the id is on record
+ * already or, with `problem.items`, which payments are in another payout.
  *
- * The body is the console's reading of the backend's description — its
- * field names aren't documented yet: `provider`, `provider_payout_id`,
- * `payout_date` (YYYY-MM-DD), `amount_cents` (what was paid out), `currency`,
- * `payment_ids`, `refund_ids`, `note`.
- *
- * @param {Record<string, unknown>} body
+ * @param {{ provider: string, provider_payout_id: string, payout_date: string, amount_cents: number, currency: string, payment_ids: string[], note?: string }} body
+ *   `payout_date` is an instant with its offset; `amount_cents` is what was paid out.
  */
 export async function recordPayout(body) {
-  if (CONNECTED) return post('/v2/admin/payouts', body)
+  if (CONNECTED) return plainly(post('/v2/admin/payouts', body))
   const s = getState()
   const list = payoutsOnRecord()
   return answer(() => {
     const made = sample.recordPayout(s, list, body, s.session.userId ?? null, new Date().toISOString())
     list.push(made)
-    return made
+    return sample.payoutDetail(s, list, made.id)
   })
 }
 
-/** A payout entered in error, voided with a reason; its payments are unsettled again. @param {string} id @param {string} reason */
-export async function voidPayout(id, reason) {
-  if (CONNECTED) return post(`/v2/admin/payouts/${encodeURIComponent(id)}/void`, { reason })
+/** A payout entered in error, voided; its payments are unsettled again. The service keeps no reason. @param {string} id */
+export async function voidPayout(id) {
+  if (CONNECTED) return plainly(post(`/v2/admin/payouts/${encodeURIComponent(id)}/void`))
   const list = payoutsOnRecord()
   return answer(() => {
-    const next = sample.voidPayout(list, id, { reason }, new Date().toISOString())
+    const next = sample.voidPayout(list, id)
     list.splice(list.findIndex((p) => p.id === id), 1, next)
-    return next
+    return sample.payoutDetail(getState(), list, id)
   })
 }
 
@@ -240,16 +270,18 @@ export async function voidPayout(id, reason) {
 --------------------------------------------------------------------------- */
 
 /**
- * Saved reports: a name, the report and its parameters, kept by the service
- * for the whole company. The service keeps only parameters the report takes
- * (never `limit`, `offset`, `format` or tenant ids) and answers with the
- * `path` and `query` that run it.
+ * Saved reports: a name (one of a kind in the company), the report and its
+ * parameters (`params`), kept by the service for the whole company. The
+ * service takes only parameters a report takes (never `limit`, `offset`,
+ * `format` or tenant ids) and answers with the `path` and `query` that run
+ * it.
  *
  * On the sample workspace there is no service: they're kept in this
- * browser's storage, in the same shape. Saved links from before the service
- * kept them (`{ name, path, at }`, a console URL) are still listed.
+ * browser's storage, in the same shape. What was kept there before is still
+ * listed: links (`{ name, path, at }`, a console URL) and reports whose
+ * parameters went under `parameters`.
  *
- * @typedef {{ id: string, name: string, report: string, parameters: Record<string, unknown>, path: string, query: string, created_at: string, updated_at: string, link?: string }} SavedReport
+ * @typedef {{ id: string, name: string, report: string, params: Record<string, unknown>, path: string, query: string, created_at: string, updated_at: string, link?: string }} SavedReport
  */
 
 const SAVED_KEY = `aquasync.reports.saved.${COMPANY_ID || 'sample'}`
@@ -257,15 +289,15 @@ const SAVED_KEY = `aquasync.reports.saved.${COMPANY_ID || 'sample'}`
 /** Parameters a saved report never keeps. */
 const NOT_KEPT = new Set(['limit', 'offset', 'format', 'company_id', 'tenant_id'])
 
-/** @param {Record<string, unknown>} parameters */
-function kept(parameters) {
-  return Object.fromEntries(Object.entries(parameters ?? {}).filter(([k, v]) => !NOT_KEPT.has(k) && v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
+/** @param {Record<string, unknown>} params */
+function kept(params) {
+  return Object.fromEntries(Object.entries(params ?? {}).filter(([k, v]) => !NOT_KEPT.has(k) && v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
 }
 
-/** @param {Record<string, unknown>} parameters */
-function queryOf(parameters) {
+/** @param {Record<string, unknown>} params */
+function queryOf(params) {
   const q = new URLSearchParams()
-  for (const [k, v] of Object.entries(parameters)) for (const x of Array.isArray(v) ? v : [v]) q.append(k, String(x))
+  for (const [k, v] of Object.entries(params)) for (const x of Array.isArray(v) ? v : [v]) q.append(k, String(x))
   return q.toString()
 }
 
@@ -278,9 +310,9 @@ function readLocal() {
       .filter((v) => v && typeof v.name === 'string')
       .map((v, i) =>
         typeof v.report === 'string'
-          ? v
+          ? { ...v, params: v.params ?? v.parameters ?? {} }
           : // A link saved before reports had a server shape.
-            { id: `link-${i}-${v.name}`, name: v.name, report: '', parameters: {}, path: '', query: '', created_at: v.at ?? '', updated_at: v.at ?? '', link: typeof v.path === 'string' && v.path.startsWith('/reports') ? v.path : '/reports' },
+            { id: `link-${i}-${v.name}`, name: v.name, report: '', params: {}, path: '', query: '', created_at: v.at ?? '', updated_at: v.at ?? '', link: typeof v.path === 'string' && v.path.startsWith('/reports') ? v.path : '/reports' },
       )
   } catch {
     return []
@@ -299,18 +331,22 @@ function writeLocal(list) {
 
 const blocked = () => ({ ok: /** @type {const} */ (false), status: 0, code: 'STORAGE_BLOCKED', error: 'This browser isn’t keeping saved reports (storage is blocked). Bookmark the page instead.' })
 
-/** @param {SavedReport} v */
-const named = (v) => (v.name.trim() ? null : new sample.Refusal(422, 'VALIDATION_FAILED', 'Check name: field required.', { fields: { name: 'Field required' } }))
+/** What the service would refuse in a name: none, or one already used. @param {SavedReport} v @param {SavedReport[]} list */
+function named(v, list) {
+  if (!v.name.trim()) return new sample.Refusal(422, 'VALIDATION_FAILED', 'Check name: field required.', { fields: { name: 'Field required' } })
+  if (list.some((x) => x.id !== v.id && x.name === v.name)) return new sample.Refusal(409, 'SAVED_REPORT_EXISTS', `A saved report called '${v.name}' already exists.`)
+  return null
+}
 
 /** Every saved report. @param {unknown} [_q] @param {Options} [o] */
 export async function savedReports(_q, o) {
-  if (CONNECTED) return get(`${PATH}/saved`, { signal: o?.signal })
+  if (CONNECTED) return plainly(get(`${PATH}/saved`, { signal: o?.signal }))
   return answer(() => ({ saved_reports: readLocal() }))
 }
 
 /** One saved report. @param {string} id @param {Options} [o] */
 export async function savedReport(id, o) {
-  if (CONNECTED) return get(`${PATH}/saved/${encodeURIComponent(id)}`, { signal: o?.signal })
+  if (CONNECTED) return plainly(get(`${PATH}/saved/${encodeURIComponent(id)}`, { signal: o?.signal }))
   return answer(() => {
     const v = readLocal().find((x) => x.id === id)
     if (!v) throw new sample.Refusal(404, 'NOT_FOUND', 'That saved report is gone.')
@@ -321,18 +357,18 @@ export async function savedReport(id, o) {
 /**
  * Save a report.
  *
- * @param {{ name: string, report: string, parameters: Record<string, unknown> }} body
+ * @param {{ name: string, report: string, params: Record<string, unknown> }} body
  * @returns {Promise<HttpResult>}
  */
-export async function saveReport({ name, report: which, parameters }) {
-  const body = { name: name.trim(), report: which, parameters: kept(parameters) }
-  if (CONNECTED) return post(`${PATH}/saved`, body)
+export async function saveReport({ name, report: which, params }) {
+  const body = { name: name.trim(), report: which, params: kept(params) }
+  if (CONNECTED) return plainly(post(`${PATH}/saved`, body))
   const now = new Date().toISOString()
   /** @type {SavedReport} */
-  const v = { id: `saved-${Date.now().toString(36)}`, ...body, path: `${PATH}/${which}`, query: queryOf(body.parameters), created_at: now, updated_at: now }
-  const refused = named(v)
-  if (refused) return answer(() => { throw refused })
+  const v = { id: `saved-${Date.now().toString(36)}`, ...body, path: `${PATH}/${which}`, query: queryOf(body.params), created_at: now, updated_at: now }
   const list = readLocal()
+  const refused = named(v, list)
+  if (refused) return answer(() => { throw refused })
   if (!writeLocal([v, ...list])) return blocked()
   return { ok: true, status: 201, data: v }
 }
@@ -341,17 +377,17 @@ export async function saveReport({ name, report: which, parameters }) {
  * Rename a saved report, or give it new parameters.
  *
  * @param {string} id
- * @param {{ name?: string, parameters?: Record<string, unknown> }} change
+ * @param {{ name?: string, params?: Record<string, unknown> }} change
  * @returns {Promise<HttpResult>}
  */
 export async function updateSavedReport(id, change) {
-  const body = { ...(change.name !== undefined ? { name: change.name.trim() } : {}), ...(change.parameters ? { parameters: kept(change.parameters) } : {}) }
-  if (CONNECTED) return patch(`${PATH}/saved/${encodeURIComponent(id)}`, body)
+  const body = { ...(change.name !== undefined ? { name: change.name.trim() } : {}), ...(change.params ? { params: kept(change.params) } : {}) }
+  if (CONNECTED) return plainly(patch(`${PATH}/saved/${encodeURIComponent(id)}`, body))
   const list = readLocal()
   const at = list.findIndex((x) => x.id === id)
   if (at === -1) return answer(() => { throw new sample.Refusal(404, 'NOT_FOUND', 'That saved report is gone.') })
-  const v = { ...list[at], ...body, ...(body.parameters ? { query: queryOf(body.parameters) } : {}), updated_at: new Date().toISOString() }
-  const refused = named(v)
+  const v = { ...list[at], ...body, ...(body.params ? { query: queryOf(body.params) } : {}), updated_at: new Date().toISOString() }
+  const refused = named(v, list)
   if (refused) return answer(() => { throw refused })
   list.splice(at, 1, v)
   if (!writeLocal(list)) return blocked()

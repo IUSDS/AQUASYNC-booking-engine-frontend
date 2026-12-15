@@ -24,7 +24,7 @@ import {
 } from '../../../../api/yachts'
 import { ReasonDialog } from '../../../../ui/ReasonDialog'
 import { listJoin } from '../../../../lib/text'
-import { loadState } from '../../../../api/source'
+import { canStore, loadState } from '../../../../api/source'
 import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { fleetPermissions } from '../permissions'
 import { FormPanel } from '../../../../ui/FormPanel'
@@ -72,7 +72,7 @@ const nothing = () => null
 const TABS = [
   { path: '', label: 'Identity', sub: 'What the yacht is called and where it sails from.', saveLabel: 'Save identity', Component: IdentityTab, draft: identityDraft, save: saveIdentity },
   { path: 'specifications', label: 'Specifications', sub: 'Dimensions, build, capacity and safety. The guest ceiling is derived here.', saveLabel: 'Save specifications', Component: SpecificationsTab, draft: specificationsDraft, input: specificationsInput, save: saveSpecifications },
-  { path: 'media', label: 'Media', sub: 'The photos customers see. One hero, every photo described.', saveLabel: 'Save media', Component: MediaTab, draft: mediaDraft, save: saveMedia },
+  { path: 'media', label: 'Media', sub: canStore('photoDetails') ? 'The photos customers see. One hero, every photo described.' : 'The photos customers see, in order. The first is the cover.', saveLabel: 'Save media', Component: MediaTab, draft: mediaDraft, save: saveMedia },
   { path: 'amenities', label: 'Amenities', sub: 'What’s aboard, from the company’s list.', saveLabel: 'Save amenities', Component: AmenitiesTab, draft: amenitiesDraft, save: saveAmenities },
   { path: 'certificates', label: 'Certificates', sub: 'Registration, insurance and survey — and anything else on file — with expiry warnings and history.', live: true, Component: CertificatesTab, draft: nothing },
   { path: 'crew', label: 'Crew requirements', sub: 'Who has to be aboard, and from what party size.', saveLabel: 'Save crew requirements', Component: CrewRequirementsTab, draft: crewDraft, save: saveCrewRequirements },

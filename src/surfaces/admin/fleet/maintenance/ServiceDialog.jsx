@@ -3,7 +3,7 @@ import { Modal } from '../../../../ui/Modal'
 import { Button } from '../../../../ui/Button'
 import { Checkbox, Field, Input, MoneyInput, Select, Textarea } from '../../../../ui/Field'
 import { Notice } from '../../../../ui/Notice'
-import { MAINTENANCE_KINDS, isOpenWindow, windowLabel } from '../../../../domain/yachts'
+import { isOpenWindow, maintenanceLabel, windowLabel } from '../../../../domain/yachts'
 import { allYachts, lookup } from '../../../../domain/bookings'
 import { parseAmount } from '../../../../domain/money'
 import { addDays, formatCalendarDate } from '../../../../domain/time'
@@ -66,7 +66,7 @@ export function ServiceDialog({ state, record, yachtId, onClose, onDone }) {
     if (!result.ok) return setError(result.error)
     onDone(
       record
-        ? `${yacht?.name} maintenance signed off${canReturn && form.returnToService ? ' · back in service' : ''}`
+        ? `${yacht?.name} maintenance signed off${canReturn && form.returnToService ? ' · back in service' : ''}${'warning' in result && result.warning ? ` · ${result.warning}` : ''}`
         : `Service logged for ${yacht?.name}`,
     )
   }
@@ -79,7 +79,7 @@ export function ServiceDialog({ state, record, yachtId, onClose, onDone }) {
       title={signOff ? `Sign off ${yacht?.name}’s maintenance` : 'Log service'}
       description={
         record
-          ? `${MAINTENANCE_KINDS[/** @type {keyof typeof MAINTENANCE_KINDS} */ (record.kind)]} · ${windowLabel(record)}`
+          ? `${maintenanceLabel(record)} · ${windowLabel(record)}`
           : 'Work done without a scheduled window — a fix at the dock, a quick service.'
       }
       footer={

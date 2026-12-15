@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Input } from '../../../../../ui/Field'
 import { AMENITY_GROUPS, choosable, isArchived } from '../../../../../domain/fleetSetup'
+import { canStore } from '../../../../../api/source'
 import { cx } from '../../../../../lib/cx'
 
 /**
@@ -18,7 +19,7 @@ export function AmenitiesTab({ state, record, draft, setDraft }) {
   const vocabulary = choosable(state.amenityVocabulary, record.amenities.map((a) => a.amenityId))
   const groups = [
     ...AMENITY_GROUPS.map((g) => ({ ...g, items: vocabulary.filter((a) => a.group === g.value) })),
-    { value: '', label: 'Other', items: vocabulary.filter((a) => !AMENITY_GROUPS.some((g) => g.value === a.group)) },
+    { value: '', label: canStore('amenityDetails') ? 'Other' : 'On board', items: vocabulary.filter((a) => !AMENITY_GROUPS.some((g) => g.value === a.group)) },
   ].filter((g) => g.items.length)
   const picked = new Map(draft.map((a) => [a.amenityId, a]))
 

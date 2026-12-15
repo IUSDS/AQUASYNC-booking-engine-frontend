@@ -3,6 +3,7 @@ import { Notice } from '../../../../ui/Notice'
 import { Select } from '../../../../ui/Field'
 import { bookingHost } from '../../../../domain/embeds'
 import { EMBED_FORMATS, embedCode } from '../../../../domain/widgets'
+import { CONNECTED } from '../../../../api/source'
 import { cx } from '../../../../lib/cx'
 import { CodeBox } from '../components/CodeBox'
 import { QrCode } from '../components/QrCode'
@@ -25,7 +26,8 @@ const NOTES = {
  */
 export function EmbedCode({ state, widget }) {
   const [format, setFormat] = useState(/** @type {keyof typeof EMBED_FORMATS} */ ('js'))
-  const live = `https://${bookingHost(state)}`
+  // Connected, guests' pages are served from this console's own address (/book and /embed.js).
+  const live = CONNECTED ? window.location.origin : `https://${bookingHost(state)}`
   // Developing locally, the code can point at this dev server, to try it on a test page.
   const [origin, setOrigin] = useState(live)
   const code = embedCode(format, { origin, widget, company: state.workspace.company })
@@ -35,7 +37,7 @@ export function EmbedCode({ state, widget }) {
       {widget.status !== 'published' && (
         <Notice tone="warning">{widget.status === 'draft' ? 'A draft shows nothing on a website — publish it and this code goes live.' : 'This widget is switched off: pages with this code show nothing until it’s published again.'}</Notice>
       )}
-      {import.meta.env.DEV && (
+      {import.meta.env.DEV && !CONNECTED && (
         <label className="grid gap-1.5 text-[13px] font-medium text-ink-soft">
           Code for
           <Select value={origin} onChange={(e) => setOrigin(e.target.value)}>

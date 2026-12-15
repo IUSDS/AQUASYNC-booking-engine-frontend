@@ -14,6 +14,7 @@ import * as api from '../../../api/reports'
 import { lookup } from '../../../domain/bookings'
 import { BASES, BOOKING_STATUSES, DATE_ON, FAMILIES, PRESET_LABELS, SOURCES, resolveRange, serviceToday, windowFor } from '../../../domain/reports'
 import { liveParams } from '../../../lib/url'
+import { QUICK_VIEW, QUICK_VIEW_TAB } from '../../../hooks/useBookingQuickView'
 import { PrimaryExport, exportSlot } from './primaryExport'
 import { ReportFilters } from './filterContext'
 import { PAGE_KEYS, SHARED, TABS, fallbackOf, filtersOf, viewOf } from './views'
@@ -35,10 +36,9 @@ import { SavedTab } from './SavedTab'
  * Every filter lives in the URL, so a report is a link: the date range
  * (`range`, or `from`/`to`), what bookings are counted by (`basis`), the
  * common filters (`yacht`, `status`, `source`, `user`, `currency`), which
- * report a tab shows (`report`) and that report's own choices. The rebuilt
- * reports share one preset list; the three that weren't rebuilt keep their
- * own, and a preset a report doesn't know is sent as the dates it stands
- * for.
+ * report a tab shows (`report`) and that report's own choices. The reports
+ * speak four preset lists between them (domain/reports.js), and a preset a
+ * report doesn't know is sent as the dates it stands for.
  */
 
 const CURRENCIES = ['usd', 'eur', 'gbp', 'cad', 'aud', 'mxn']
@@ -70,6 +70,8 @@ export function ReportsPage() {
   }
   const reset = () => update(Object.fromEntries(SHARED.map((k) => [k, ''])))
   const shared = new URLSearchParams([...params.entries()].filter(([k]) => SHARED.includes(k))).toString()
+  // The report's own choices — not a booking opened over it, which mustn't reset a half-edited filter.
+  const own = new URLSearchParams([...params.entries()].filter(([k]) => k !== QUICK_VIEW && k !== QUICK_VIEW_TAB)).toString()
   const company = state.workspace.company
   const currency = filters.currency ? filters.currency.toUpperCase() : CONNECTED ? '' : 'USD'
 
@@ -112,7 +114,7 @@ export function ReportsPage() {
           }))}
         />
 
-        {view.family && <FilterCard key={params.toString()} view={view} filters={filters} today={today} update={update} />}
+        {view.family && <FilterCard key={own} view={view} filters={filters} today={today} update={update} />}
 
         {tabPath === '' && <OverviewTab filters={filters} today={today} reset={reset} />}
         {tabPath === 'performance' && <PerformanceTab filters={filters} today={today} reset={reset} update={update} params={params} />}
@@ -315,7 +317,7 @@ function SaveViewDialog({ open, onClose, target, onSaved }) {
     const t = target()
     if (!t) return setError('The report is still loading. Try again in a moment.')
     setBusy(true)
-    const r = await api.saveReport({ name: n, report: t.report, parameters: t.parameters })
+    const r = await api.saveReport({ name: n, report: t.report, params: t.params })
     setBusy(false)
     if (!r.ok) return setError(r.fields?.name ?? r.error)
     setName('')

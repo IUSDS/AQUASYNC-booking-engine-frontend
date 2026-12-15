@@ -210,12 +210,15 @@ const CONTRACT = {
 
 /**
  * Copy the contract fields of three library policies into a booking's terms.
- * History and audit stay in the library.
+ * History and audit stay in the library. A company that has no policy of a
+ * kind yet — a new one, connected — gets terms that promise nothing.
  *
- * @param {{ cancellation: object, deposit: object, weather: object }} policies
+ * @param {{ cancellation?: object | null, deposit?: object | null, weather?: object | null }} given
  * @returns {Terms}
  */
-export function snapshotTerms(policies) {
+export function snapshotTerms(given) {
+  const cancellation = given.cancellation ?? NO_CANCELLATION
+  const policies = { cancellation, deposit: given.deposit ?? NO_DEPOSIT, weather: given.weather ?? weatherFromTreatment(/** @type {any} */ (cancellation)) }
   /** @param {keyof typeof CONTRACT} kind */
   const pick = (kind) => structuredClone(Object.fromEntries(CONTRACT[kind].map((k) => [k, /** @type {any} */ (policies[kind])[k]])))
   return /** @type {Terms} */ ({ cancellation: pick('cancellation'), deposit: pick('deposit'), weather: pick('weather') })
@@ -254,6 +257,9 @@ export function resolveTerms(s, offering, experience) {
       : { policy: weatherFromTreatment(cancellation.policy), source: cancellation.source },
   }
 }
+
+/** Terms when there is no cancellation policy to go by: no refund ladder to quote. */
+export const NO_CANCELLATION = { id: '', name: 'No cancellation terms on record', version: '', tiers: [], freeRebookDays: 0, rebookFee: money(0), weatherTreatment: 'full_refund' }
 
 /** Terms when a tour type has no deposit policy: nothing is split off, everything is due with the booking. @type {DepositTerms} */
 export const NO_DEPOSIT = { id: '', name: 'No deposit policy', version: '', type: 'full', percent: null, amount: null, stages: [], balanceDaysBefore: null, refundable: true }
@@ -343,6 +349,15 @@ export function nextVersion(version) {
   const [major, minor = '0'] = version.split('.')
   return `${major}.${Number(minor) + 1}`
 }
+
+/**
+ * When one of the API's cancellation tiers starts, in hours — what the
+ * console works in. Its ladder is in days since December 2026; the terms kept
+ * with a booking made before then are in hours.
+ *
+ * @param {{ days_before_start?: number | string | null, hours_before_start?: number | string | null }} t
+ */
+export const tierHours = (t) => (t.days_before_start !== null && t.days_before_start !== undefined ? Number(t.days_before_start) * 24 : Number(t.hours_before_start ?? 0))
 
 /**
  * Why a cancellation ladder can't be saved, or null (SDD §5.12: "tiers

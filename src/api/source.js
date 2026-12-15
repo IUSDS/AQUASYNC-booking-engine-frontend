@@ -64,10 +64,26 @@ const NOT_IN_THE_API = new Set([
   'yachtHistory',
   // A yacht's description and guest guidelines for the booking widget — the API's specification has neither.
   'yachtGuestInfo',
-  // A photo's category — the API keeps caption, alt text, order and the hero.
+  // A photo's category.
   'photoCategories',
+  // A photo's caption and alt text, and choosing the hero. The API keeps a gallery's order, and its first photo is the cover (December 2026).
+  'photoDetails',
+  // A certificate's number and who issued it, on a yacht or a crew member (gone in December 2026).
+  'certificateNumbers',
+  // A yacht category's slug, hull, propulsion, order and icon — the API keeps its name (December 2026).
+  'categoryDetails',
+  // An amenity's group and icon — the API keeps its name and whether guests can filter by it (December 2026).
+  'amenityDetails',
+  // A fleet's short code (gone in December 2026).
+  'fleetCodes',
   // A resource's unit, turnaround, note and units out of service.
   'resourceDetails',
+  // A tour type's default capacity: an offering states its own, else the yacht's limit applies (December 2026).
+  'defaultCapacity',
+  // How long before departure online sales of a tour type close (the cutoff and minimum lead time went in December 2026).
+  'minimumNotice',
+  // Breakdown minutes on a tour type — the API keeps setup and turnaround (December 2026).
+  'tourTypeBreakdown',
   // How a tour type is priced — basis, default rate, minimum billed, a variant's price change. The API prices on rate cards.
   'tourTypePricing',
   // A damage hold taken at check-in.
@@ -90,6 +106,8 @@ const NOT_IN_THE_API = new Set([
   'catalogHistory',
   // A policy's earlier versions, change notes and history, and its line for staff.
   'policyHistory',
+  // A cancellation step that starts part of a day before departure — the API's ladder is in whole days (December 2026).
+  'cancellationHours',
   // Free moves before departure and the rebooking fee.
   'rebookTerms',
   // Deposit instalments between the deposit and the balance.
@@ -120,7 +138,7 @@ const NOT_IN_THE_API = new Set([
   'slotHistory',
   // A schedule's history and the reasons it was paused. The API keeps its runs; a saved schedule can be edited there (November 2026), but not its variant or whether it starts at a set time or before sunset.
   'scheduleHistory',
-  // A maintenance window's vendor, the reason it was called off, and its history.
+  // A maintenance window's kind of work, vendor, whether it blocks bookings, and the window once it's called off. The API's is a blackout of kind `maintenance` (December 2026).
   'maintenanceDetails',
   // A blackout's own name beside its reason, the reason it was lifted, and changing which yachts it covers. Its days and reason can change (PATCH, November 2026).
   'blackoutDetails',
@@ -146,6 +164,15 @@ const NOT_IN_THE_API = new Set([
   'payments',
   'reschedule',
 ])
+
+/**
+ * The largest file this deployment's API can take, in MB. The host can cap a
+ * request below what the API itself allows: Vercel stops at 4.5 MB.
+ */
+const HOST_UPLOAD_MB = Number(import.meta.env.VITE_UPLOAD_MAX_MB) || Infinity
+
+/** What to allow for a file the API takes up to `mb` of. @param {number} mb */
+export const uploadLimit = (mb) => (CONNECTED ? Math.min(mb, HOST_UPLOAD_MB) : mb)
 
 /** @param {string} feature */
 export const canStore = (feature) => !CONNECTED || !NOT_IN_THE_API.has(feature)

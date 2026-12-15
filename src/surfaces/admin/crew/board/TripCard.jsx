@@ -6,6 +6,7 @@ import { StatusBadge } from '../../../../components/StatusBadge'
 import { ASSIGNMENT_STATE, BOOKING_STATUS } from '../../../../domain/status'
 import { formatTime } from '../../../../domain/time'
 import { cx } from '../../../../lib/cx'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * One trip on the assignment board: when, which hull, how many, and a row per
@@ -44,9 +45,9 @@ export function TripCard({ trip, state, canAssign, held, fitFor, onDropPerson, o
           </p>
           <p className="mt-0.5 text-[13px] text-muted">
             {trip.experience?.name} · {b.guests.length} guests ·{' '}
-            <Link to={`/bookings/${b.id}/crew`} className="font-medium text-accent hover:underline">
+            <BookingLink bookingId={b.id} tab="crew" className="font-medium text-accent hover:underline">
               {b.id}
-            </Link>
+            </BookingLink>
             {trip.customer ? ` · ${trip.customer.name}` : ''}
           </p>
         </div>

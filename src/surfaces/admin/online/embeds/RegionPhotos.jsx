@@ -8,7 +8,7 @@ import { EmptyState } from '../../../../ui/EmptyState'
 import { MediaEditor } from '../../../../components/MediaEditor'
 import { YachtPhoto } from '../../../../components/YachtPhoto'
 import { useToast } from '../../../../hooks/useToast'
-import { CONNECTED } from '../../../../api/source'
+import { CONNECTED, canStore } from '../../../../api/source'
 import { loadRegionPhotos, regionPhotos, saveRegionPhotos } from '../../../../api/widgets'
 
 /**
@@ -111,7 +111,7 @@ export function RegionPhotos({ state, canEdit }) {
           onClose={() => setEditing(null)}
           size="xwide"
           title={`${region.name} photos`}
-          description="The hero is the cover a widget shows for this region."
+          description={canStore('photoDetails') ? 'The hero is the cover a widget shows for this region.' : 'The first photo is the cover a widget shows for this region.'}
           footer={
             <>
               <Button onClick={() => setEditing(null)}>Cancel</Button>

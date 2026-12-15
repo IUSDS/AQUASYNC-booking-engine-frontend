@@ -1,9 +1,9 @@
-import { Link } from 'react-router-dom'
 import { Checkbox, Field, Input } from '../../../../../ui/Field'
 import { Notice } from '../../../../../ui/Notice'
 import { bufferExample, turnaroundConflicts } from '../../../../../domain/fleet'
 import { formatDuration } from '../../../../../domain/time'
 import { canStore } from '../../../../../api/source'
+import { BookingLink } from '../../../../../components/BookingLink'
 
 /** @typedef {import('./forms').TurnaroundDraft} TurnaroundDraft */
 
@@ -125,8 +125,8 @@ export function TurnaroundTab({ state, yacht, draft, setDraft }) {
           <ul className="mt-1 grid gap-1">
             {conflicts.map((c) => (
               <li key={c.second.id}>
-                <Link to={`/bookings/${c.first.id}`} className="font-semibold underline">{c.first.id}</Link> returns{' '}
-                {c.first.endTimeLabel} and <Link to={`/bookings/${c.second.id}`} className="font-semibold underline">{c.second.id}</Link>{' '}
+                <BookingLink bookingId={c.first.id} className="font-semibold underline">{c.first.id}</BookingLink> returns{' '}
+                {c.first.endTimeLabel} and <BookingLink bookingId={c.second.id} className="font-semibold underline">{c.second.id}</BookingLink>{' '}
                 boards {c.second.timeLabel} on {c.second.dateLabel} — {c.gapMinutes} minutes apart, {c.neededMinutes} needed.
               </li>
             ))}

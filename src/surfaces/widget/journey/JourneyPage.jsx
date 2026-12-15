@@ -38,6 +38,13 @@ export function JourneyPage() {
     void api.event('view')
   }, [c, blocked, preview, publicKey, api])
 
+  // And one journey, the first time they pick something.
+  const start = () => {
+    if (preview || started.has(publicKey)) return
+    started.add(publicKey)
+    void api.event('journey_started')
+  }
+
   return (
     <JourneyFrame embed={embed} config={c}>
       {config.loading ? (
@@ -47,7 +54,7 @@ export function JourneyPage() {
       ) : blocked ? (
         <Unavailable>This booking widget can’t be shown on this website.</Unavailable>
       ) : (
-        <Journey api={api} config={c} embedded={embed} />
+        <Journey api={api} config={c} embedded={embed} onStart={start} />
       )}
     </JourneyFrame>
   )
@@ -55,6 +62,8 @@ export function JourneyPage() {
 
 /** Widgets already counted as viewed in this page load: a re-render, or development's second effect, isn't another guest. */
 const counted = new Set()
+/** Widgets a guest has started booking through in this page load. */
+const started = new Set()
 
 /** The origin of the page framing this one, if it is framed. */
 function framedBy() {

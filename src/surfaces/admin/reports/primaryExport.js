@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect } from 'react'
  * leaves them here; the header uses them when pressed. Held outside React
  * state, so naming them never re-renders the page.
  *
- * @typedef {{ report: string, parameters: Record<string, unknown> }} SaveTarget
+ * @typedef {{ report: string, params: Record<string, unknown> }} SaveTarget
  */
 export function exportSlot() {
   /** @type {(() => void) | null} */
@@ -57,13 +57,13 @@ export function usePrimaryExport(run) {
  * the parameters the view asks it with.
  *
  * @param {string} report
- * @param {Record<string, unknown>} parameters
+ * @param {Record<string, unknown>} params
  */
-export function usePrimaryReport(report, parameters) {
+export function usePrimaryReport(report, params) {
   const slot = useContext(PrimaryExport)
-  const key = JSON.stringify(parameters)
+  const key = JSON.stringify(params)
   useEffect(() => {
-    const t = { report, parameters: JSON.parse(key) }
+    const t = { report, params: JSON.parse(key) }
     slot.aim(t)
     return () => slot.unaim(t)
   }, [slot, report, key])

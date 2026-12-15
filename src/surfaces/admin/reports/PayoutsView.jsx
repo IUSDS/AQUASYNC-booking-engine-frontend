@@ -3,43 +3,44 @@ import * as api from '../../../api/reports'
 import { CONNECTED } from '../../../api/source'
 import { PAYOUT_STATUSES, PROVIDERS } from '../../../domain/reports'
 import { parseAmount } from '../../../domain/money'
+import { addDays, formatCalendarDate, localDate, zonedInstant } from '../../../domain/time'
 import { useWorkspace } from '../../../hooks/useWorkspace'
 import { useToast } from '../../../hooks/useToast'
 import { Button } from '../../../ui/Button'
-import { Field, Input, MoneyInput, Select, Textarea } from '../../../ui/Field'
+import { Field, Input, MoneyInput, Select } from '../../../ui/Field'
 import { Modal } from '../../../ui/Modal'
 import { Notice } from '../../../ui/Notice'
 import { CellSub, Table, Td, Th } from '../../../ui/Table'
 import { StatusBadge } from '../../../components/StatusBadge'
-import { $, count, csv$, dateTimeOf, field, fileName, listOf, num, rangeText, statusWord, zoneNote } from './format'
+import { $, count, csv$, dateTimeOf, fileName, num, rangeText, statusWord, zoneNote } from './format'
 import { Pager, ReportState, ScopeLine, Section, Tiles } from './parts'
 import { usePrimaryExport, usePrimaryReport } from './primaryExport'
 import { useExport } from './exporting'
 import { useReport } from './useReport'
 import { pagingOf, reportQuery } from './views'
-import { formatCalendarDate } from '../../../domain/time'
 
 /**
  * Payouts (`GET /payouts`): the money a payment provider actually paid out,
  * beside what the ledger says its payments, refunds and fees come to, and
  * the difference. Only payouts on record are reported, each with the
- * provider's own payout id; payments and refunds no payout covers are shown
- * as unsettled.
+ * provider's own payout id; what no payout covers is given as totals.
  *
  * No payment provider is connected, so nothing arrives on its own: staff
  * record each payout from the provider's statement (`POST /v2/admin/payouts`)
- * and void one entered in error (`POST /v2/admin/payouts/{id}/void`). The
- * booking filters don't apply here.
+ * and void one entered in error (`POST /v2/admin/payouts/{id}/void`), which
+ * takes it off the report. The booking filters don't apply here.
  *
- * In the URL: `provider`, `pstatus` (voided), `pgroup` (day | month), `page`.
+ * In the URL: `provider`, `pstatus` (paid | pending | failed), `pgroup` (day |
+ * month), `page`.
  *
  * @param {import('./PerformanceTab').TabProps & { pills: import('react').ReactNode }} props
  */
 export function PayoutsView({ filters, today, reset, update, params, pills }) {
+  const state = useWorkspace()
   const toast = useToast()
   const paging = pagingOf(params)
   const provider = params.get('provider') ?? ''
-  const status = params.get('pstatus') === 'voided' ? 'voided' : ''
+  const status = (params.get('pstatus') ?? '') in PAYOUT_STATUSES ? /** @type {string} */ (params.get('pstatus')) : ''
   const group = params.get('pgroup') === 'day' || params.get('pgroup') === 'month' ? /** @type {string} */ (params.get('pgroup')) : ''
   const base = { ...reportQuery('payouts', filters, today, 'currency'), ...(provider ? { provider } : {}), ...(status ? { status } : {}), ...(group ? { group_by: group } : {}) }
   const report = useReport(api.payouts, { ...base, ...paging.query })
@@ -48,6 +49,9 @@ export function PayoutsView({ filters, today, reset, update, params, pills }) {
   const [voiding, setVoiding] = useState(/** @type {any} */ (null))
   const [viewing, setViewing] = useState(/** @type {string | null} */ (null))
   const data = /** @type {any} */ (report.data)
+  const tz = data?.timezone ?? state.workspace.timezone
+  // False until the booking service's database has been given the payout tables.
+  const kept = data?.payout_records_available !== false
   const controls = (
     <div className="mb-5 flex flex-wrap items-end gap-4">
       <Field label="Provider" className="min-w-[170px] flex-1">
@@ -60,10 +64,14 @@ export function PayoutsView({ filters, today, reset, update, params, pills }) {
           ))}
         </Select>
       </Field>
-      <Field label="Payouts" className="min-w-[160px] flex-1">
+      <Field label="Status" className="min-w-[160px] flex-1">
         <Select value={status} onChange={(e) => update({ pstatus: e.target.value })}>
-          <option value="">{PAYOUT_STATUSES.recorded}</option>
-          <option value="voided">{PAYOUT_STATUSES.voided}</option>
+          <option value="">Every status</option>
+          {Object.entries(PAYOUT_STATUSES).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
         </Select>
       </Field>
       <Field label="Show" className="min-w-[160px] flex-1">
@@ -73,30 +81,38 @@ export function PayoutsView({ filters, today, reset, update, params, pills }) {
           <option value="month">By month</option>
         </Select>
       </Field>
-      <Button variant="primary" onClick={() => setRecording(true)}>
-        Record a payout
-      </Button>
+      {kept && (
+        <Button variant="primary" onClick={() => setRecording(true)}>
+          Record a payout
+        </Button>
+      )}
     </div>
   )
   return (
     <>
       {pills}
-      <Notice tone="info" title="Payouts are typed in from your provider’s statements" className="mb-5">
-        No payment provider is connected to the booking service yet, so payouts don’t arrive by themselves. Record each one here from the provider’s payout report, with the payout ID the provider gave it — the console never makes one up. The ledger then shows what each payout covered and how far it differs.
-      </Notice>
+      {kept ? (
+        <Notice tone="info" title="Payouts are typed in from your provider’s statements" className="mb-5">
+          No payment provider is connected to the booking service yet, so payouts don’t arrive by themselves. Record each one here from the provider’s payout report, with the payout ID the provider gave it — the console never makes one up. The ledger then shows what each payout covered and how far it differs.
+        </Notice>
+      ) : (
+        <Notice tone="warning" title="Payouts can’t be recorded yet" className="mb-5">
+          The booking service isn’t set up to keep payouts. Until it is, this report shows only what has been taken and refunded.
+        </Notice>
+      )}
       <ReportState report={report} label="Payouts">
-        {(d) => <Payouts data={d} query={base} paging={paging} grouped={Boolean(group)} controls={controls} update={update} reset={reset} onView={setViewing} onVoid={setVoiding} />}
+        {(d) => <Payouts data={d} query={base} paging={paging} controls={controls} update={update} reset={reset} onView={setViewing} onVoid={setVoiding} />}
       </ReportState>
       {recording && (
         <RecordPayout
-          unsettled={unsettledOf(data)}
           currency={data?.currency ?? 'usd'}
+          tz={tz}
           today={today}
           onClose={() => setRecording(false)}
           onRecorded={(p) => {
             setRecording(false)
             report.retry()
-            toast(`Payout ${field(p, ['provider_payout_id']) ?? ''} recorded.`)
+            toast(`Payout ${p?.provider_payout_id ?? ''} recorded.`)
           }}
         />
       )}
@@ -111,158 +127,137 @@ export function PayoutsView({ filters, today, reset, update, params, pills }) {
           }}
         />
       )}
-      {viewing && <PayoutDialog id={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <PayoutDialog id={viewing} tz={tz} onClose={() => setViewing(null)} />}
     </>
   )
 }
 
+/** @param {string | null | undefined} p */
+const providerName = (p) => PROVIDERS[/** @type {keyof typeof PROVIDERS} */ (p ?? '')] ?? (p ? statusWord(p) : 'Provider')
+
+/** @param {string} s */
+const payoutStatus = (s) => PAYOUT_STATUSES[/** @type {keyof typeof PAYOUT_STATUSES} */ (s)] ?? statusWord(s)
+
+/** The day a payout was made, on the company's calendar. @param {any} p */
+const payoutDay = (p) => (p.payout_date_local ? formatCalendarDate(String(p.payout_date_local).slice(0, 10), 'medium') : '—')
+
 /**
- * A payout row's figures, read defensively.
+ * The booking a payment or refund is on, by the reference staff know it by.
+ * The service sends only the booking's own id, which the console keeps beside
+ * the reference once its bookings have loaded.
  *
- * @param {any} p
+ * @param {import('../../../api/store').WorkspaceState} state
+ * @param {{ booking_id: string }} x
  */
-function figures(p) {
-  const net = Number(field(p, ['net_payout_cents', 'amount_cents', 'payout_amount_cents']) ?? 0)
-  const computed = Number(field(p, ['computed_net_cents', 'ledger_net_cents', 'expected_net_cents']) ?? 0)
-  return {
-    id: String(field(p, ['payout_id', 'id']) ?? ''),
-    provider: String(field(p, ['provider']) ?? ''),
-    reference: String(field(p, ['provider_payout_id', 'provider_reference', 'external_id']) ?? ''),
-    date: field(p, ['payout_date', 'paid_at', 'arrival_date', 'arrived_on']) ?? null,
-    status: String(field(p, ['status']) ?? 'recorded'),
-    payments: Number(field(p, ['gross_payment_cents', 'gross_payments_cents']) ?? 0),
-    refunds: -Math.abs(Number(field(p, ['gross_refund_cents', 'refunds_cents']) ?? 0)),
-    tax: Number(field(p, ['tax_paid_cents', 'tax_cents']) ?? 0),
-    fees: -Math.abs(Number(field(p, ['processing_fees_cents', 'fees_cents']) ?? 0)),
-    computed,
-    net,
-    difference: Number(field(p, ['difference_cents']) ?? net - computed),
-  }
-}
+const bookingOf = (state, x) => state.bookings.find((b) => b.id === x.booking_id || /** @type {any} */ (b).api?.id === x.booking_id)?.id ?? 'A booking'
 
-/** "Sep 4, 2026" for a YYYY-MM-DD, or a timestamp's date. @param {unknown} v @param {string} tz */
-const dayText = (v, tz) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatCalendarDate(v, 'medium') : v ? dateTimeOf(String(v), tz) : '—')
+/** The figures a payout, a day or month of them, and the totals all carry, in the order they're shown. Refunds and fees are negative. */
+const FIGURES = /** @type {const} */ ([
+  ['gross_payment_cents', 'Payments'],
+  ['refund_cents', 'Refunds'],
+  ['tax_paid_cents', 'Tax paid'],
+  ['processing_fees_cents', 'Fees'],
+  ['computed_net_cents', 'Ledger net'],
+  ['net_payout_cents', 'Net payout'],
+  ['difference_cents', 'Difference'],
+])
 
-/**
- * The payments and refunds no payout covers yet, as one list.
- *
- * @param {any} data
- * @returns {any[]}
- */
-function unsettledOf(data) {
-  const u = data?.unsettled
-  if (!u) return []
-  if (Array.isArray(u)) return u
-  const items = listOf(u, ['items', 'transactions', 'payments'])
-  const refunds = Array.isArray(u.refunds) && items !== u.refunds ? u.refunds.map((/** @type {any} */ r) => ({ kind: 'refund', ...r })) : []
-  return [...items, ...refunds]
-}
-
-/** Whether a ledger row is a refund. @param {any} x */
-const isRefund = (x) => (x.kind ?? x.type) === 'refund' || Boolean(x.refund_id) || Number(x.amount_cents) < 0
-
-/** A ledger row's id. @param {any} x */
-const itemId = (x) => String(field(x, ['refund_id', 'payment_id', 'id', 'ledger_id']) ?? '')
-
-/**
- * @param {{ data: any, query: Record<string, unknown>, paging: import('./views').Paging, grouped: boolean, controls: import('react').ReactNode, update: (patch: Record<string, string>) => void, reset: () => void, onView: (id: string) => void, onVoid: (p: any) => void }} props
- */
-function Payouts({ data, query, paging, grouped, controls, update, reset, onView, onVoid }) {
-  const state = useWorkspace()
-  const exporter = useExport()
-  const tz = data.timezone ?? state.workspace.timezone
-  const cur = data.currency
-  const rows = listOf(data, ['payouts', 'rows'])
-  const buckets = grouped ? listOf(data, [String(data.group_by ?? query.group_by), 'buckets', 'groups']) : []
-  const s = data.summary ?? {}
-  // A summary without money in it: the rows on this page are all there is to add up.
-  const total = ['net_payout_cents', 'amount_cents', 'computed_net_cents', 'gross_payment_cents'].some((k) => k in s)
-    ? figures(s)
-    : rows.map(figures).reduce((a, f) => ({ ...a, payments: a.payments + f.payments, refunds: a.refunds + f.refunds, tax: a.tax + f.tax, fees: a.fees + f.fees, computed: a.computed + f.computed, net: a.net + f.net, difference: a.difference + f.difference }), figures({}))
-  const open = unsettledOf(data)
-  const openNet = Number(field(s, ['unsettled_net_cents']) ?? field(data.unsettled ?? {}, ['net_cents']) ?? open.reduce((n, x) => n + Number(x.amount_cents ?? 0) + Number(x.processing_fee_cents ?? 0), 0))
-  const voided = (data.status ?? query.status) === 'voided'
-  const head = ['Payout date', 'Provider', 'Payout ID', 'Status', 'Payments', 'Refunds', 'Tax paid', 'Fees', 'Ledger net', 'Net payout', 'Difference']
-  const exportIt = () =>
-    exporter(api.payouts, query, fileName('payouts', data.from, data.to), () => [
-      head,
-      ...rows.map((p) => {
-        const f = figures(p)
-        return [String(f.date ?? ''), PROVIDERS[/** @type {keyof typeof PROVIDERS} */ (f.provider)] ?? f.provider, f.reference, f.status, csv$(f.payments), csv$(f.refunds), csv$(f.tax), csv$(f.fees), csv$(f.computed), csv$(f.net), csv$(f.difference)]
-      }),
-      ['Total', '', '', '', csv$(total.payments), csv$(total.refunds), csv$(total.tax), csv$(total.fees), csv$(total.computed), csv$(total.net), csv$(total.difference)],
-    ])
-  usePrimaryExport(exportIt)
-  const money = (/** @type {ReturnType<typeof figures>} */ f, /** @type {boolean} */ strong) =>
-    [f.payments, f.refunds, f.tax, f.fees, f.computed, f.net].map((v, i) => (
-      <Td key={i} align="right" className={`whitespace-nowrap tabular-nums ${strong || i === 5 ? 'font-semibold' : ''}`}>
-        {$(v, cur, true)}
+/** A row's figures. @param {{ row: any, currency: string | null, strong?: boolean }} props */
+function FigureCells({ row, currency, strong = false }) {
+  return FIGURES.map(([k]) => {
+    const v = row[k] ?? 0
+    if (k === 'difference_cents') {
+      return (
+        <Td key={k} align="right" className={`whitespace-nowrap tabular-nums ${v ? 'font-semibold text-status-warning-fg' : 'text-muted'}`}>
+          {v ? $(v, currency, true) : 'None'}
+        </Td>
+      )
+    }
+    return (
+      <Td key={k} align="right" className={`whitespace-nowrap tabular-nums ${strong || k === 'net_payout_cents' ? 'font-semibold' : ''}`}>
+        {$(v, currency, true)}
       </Td>
-    ))
-  const diff = (/** @type {number} */ v) => (
-    <Td align="right" className={`whitespace-nowrap tabular-nums ${v ? 'font-semibold text-status-warning-fg' : 'text-muted'}`}>
-      {v ? $(v, cur, true) : 'None'}
-    </Td>
-  )
+    )
+  })
+}
+
+const FigureHeads = () =>
+  FIGURES.map(([k, h]) => (
+    <Th key={k} align="right">
+      {h}
+    </Th>
+  ))
+
+/**
+ * @param {{ data: any, query: Record<string, unknown>, paging: import('./views').Paging, controls: import('react').ReactNode, update: (patch: Record<string, string>) => void, reset: () => void, onView: (id: string) => void, onVoid: (p: any) => void }} props
+ */
+function Payouts({ data, query, paging, controls, update, reset, onView, onVoid }) {
+  const exporter = useExport()
+  const cur = data.currency
+  const grouped = data.group_by === 'day' || data.group_by === 'month'
+  // Each payout or, by day or month, each period — the service sends both under this name.
+  const rows = /** @type {any[]} */ (data.payouts ?? [])
+  const s = data.summary ?? {}
+  const open = data.unsettled ?? {}
+  const openCount = (open.payment_count ?? 0) + (open.refund_count ?? 0)
+  const kept = data.payout_records_available !== false
+  // The service counts only paid payouts in the net and the difference, and every payout in the rest.
+  const paid = s.by_status?.paid?.count ?? s.payout_count ?? 0
+  const waiting = (s.payout_count ?? 0) - paid
+  const figures = (/** @type {any} */ r) => FIGURES.map(([k]) => csv$(r[k]))
+  const heads = FIGURES.map(([, h]) => h)
+  const exportIt = () =>
+    exporter(api.payouts, query, fileName('payouts', data.from, data.to), () =>
+      grouped
+        ? [['Period', 'Payouts', ...heads], ...rows.map((b) => [b.label, b.payout_count, ...figures(b)]), ['Total', s.payout_count, ...figures(s)]]
+        : [['Payout date', 'Provider', 'Payout ID', 'Status', ...heads], ...rows.map((p) => [String(p.payout_date_local ?? '').slice(0, 10), providerName(p.provider), p.payout_id, payoutStatus(p.status), ...figures(p)]), ['Total', '', '', '', ...figures(s)]],
+    )
+  usePrimaryExport(exportIt)
   return (
     <>
       <ScopeLine onReset={reset}>
-        {rangeText(data.from, data.to)} · by payout date{zoneNote(data)} · <strong className="font-semibold">{count(field(s, ['payout_count', 'count']) ?? rows.length, voided ? 'voided payout' : 'payout')}</strong>
+        {rangeText(data.from, data.to)} · by payout date{zoneNote(data)} · <strong className="font-semibold">{count(s.payout_count, 'payout')}</strong>
       </ScopeLine>
       <Tiles
         items={[
-          { label: 'Paid out', value: $(total.net, cur), hint: `${count(field(s, ['payout_count', 'count']) ?? rows.length, 'payout')} on record` },
-          { label: 'Ledger says', value: $(total.computed, cur), hint: `${$(total.payments, cur)} in · ${$(Math.abs(total.refunds), cur)} refunded · ${$(Math.abs(total.fees), cur)} fees` },
-          { label: 'Difference', value: $(total.difference, cur), hint: 'Paid out less the ledger — often fees the ledger doesn’t know' },
-          { label: 'Not in a payout yet', value: $(openNet, cur), hint: `${count(field(s, ['unsettled_count']) ?? open.length, 'payment or refund', 'payments and refunds')} in these dates` },
+          { label: 'Paid out', value: $(s.net_payout_cents, cur), hint: waiting ? `${num(paid)} of ${count(s.payout_count, 'payout')} on record` : `${count(s.payout_count, 'payout')} on record` },
+          { label: 'Ledger says', value: $(s.computed_net_cents, cur), hint: `${$(s.gross_payment_cents, cur)} in · ${$(Math.abs(s.refund_cents ?? 0), cur)} refunded · ${$(Math.abs(s.processing_fees_cents ?? 0), cur)} fees` },
+          { label: 'Difference', value: $(s.difference_cents, cur), hint: 'Paid out less the ledger — often fees the ledger doesn’t know' },
+          { label: 'Not in a payout yet', value: $(open.net_cents, cur), hint: `${count(open.payment_count, 'payment')}${open.refund_count ? ` and ${count(open.refund_count, 'refund')}` : ''} in these dates` },
         ]}
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-        <Section title={grouped ? `Payouts by ${data.group_by ?? query.group_by}` : 'Payouts'} sub="What each payout covered on the ledger, beside what the provider actually paid" onExport={exportIt} bodyClassName="p-0">
+        <Section title={grouped ? `Payouts by ${data.group_by}` : 'Payouts'} sub="What each payout covered on the ledger, beside what the provider actually paid" onExport={exportIt} bodyClassName="p-0">
           <div className="px-[25px] pt-[22px] max-[600px]:px-4">{controls}</div>
-          {grouped ? (
-            buckets.length ? (
-              <Table label="Payouts by period">
-                <thead>
-                  <tr>
-                    {[data.group_by === 'day' ? 'Day' : 'Month', 'Payouts', 'Payments', 'Refunds', 'Tax paid', 'Fees', 'Ledger net', 'Net payout', 'Difference'].map((h, i) => (
-                      <Th key={h} align={i ? 'right' : 'left'}>
-                        {h}
-                      </Th>
-                    ))}
+          {!rows.length ? (
+            <p className="px-[25px] pb-8 text-center text-[13px] text-muted">No payouts on record in these dates.{kept ? ' Record one from your provider’s statement.' : ''}</p>
+          ) : grouped ? (
+            <Table label="Payouts by period">
+              <thead>
+                <tr>
+                  <Th>{data.group_by === 'day' ? 'Day' : 'Month'}</Th>
+                  <Th align="right">Payouts</Th>
+                  <FigureHeads />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((b) => (
+                  <tr key={b.bucket}>
+                    <Td className="whitespace-nowrap">{b.label}</Td>
+                    <Td align="right" className="tabular-nums">
+                      {num(b.payout_count)}
+                    </Td>
+                    <FigureCells row={b} currency={cur} />
                   </tr>
-                </thead>
-                <tbody>
-                  {buckets.map((b, i) => {
-                    const f = figures(b)
-                    return (
-                      <tr key={String(b.bucket ?? i)}>
-                        <Td className="whitespace-nowrap">{b.label ?? b.bucket}</Td>
-                        <Td align="right" className="tabular-nums">
-                          {num(field(b, ['payout_count', 'count']))}
-                        </Td>
-                        {money(f, false)}
-                        {diff(f.difference)}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </Table>
-            ) : (
-              <p className="px-[25px] pb-8 text-center text-[13px] text-muted">No payouts on record in these dates.</p>
-            )
-          ) : rows.length ? (
+                ))}
+              </tbody>
+            </Table>
+          ) : (
             <Table label="Payouts">
               <thead>
                 <tr>
                   <Th>Payout</Th>
-                  <Th align="right">Payments</Th>
-                  <Th align="right">Refunds</Th>
-                  <Th align="right">Tax paid</Th>
-                  <Th align="right">Fees</Th>
-                  <Th align="right">Ledger net</Th>
-                  <Th align="right">Net payout</Th>
-                  <Th align="right">Difference</Th>
+                  <FigureHeads />
                   <Th>
                     <span className="sr-only">Actions</span>
                   </Th>
@@ -271,85 +266,58 @@ function Payouts({ data, query, paging, grouped, controls, update, reset, onView
               <tbody>
                 <tr className="bg-[#f4f7fc]">
                   <Td className="font-semibold">Totals</Td>
-                  {money(total, true)}
-                  {diff(total.difference)}
+                  <FigureCells row={s} currency={cur} strong />
                   <Td />
                 </tr>
-                {rows.map((p, i) => {
-                  const f = figures(p)
-                  return (
-                    <tr key={f.id || i}>
-                      <Td className="min-w-[190px]">
-                        <span className="font-medium">{dayText(f.date, tz)}</span>
-                        <CellSub>
-                          {PROVIDERS[/** @type {keyof typeof PROVIDERS} */ (f.provider)] ?? (f.provider || 'Provider')} · {f.reference || 'No payout ID'}
-                        </CellSub>
-                        {f.status !== 'recorded' && <StatusBadge status={statusWord(f.status)} className="mt-1.5" />}
-                      </Td>
-                      {money(f, false)}
-                      {diff(f.difference)}
-                      <Td align="right">
-                        <div className="flex justify-end gap-2">
-                          <Button size="small" onClick={() => onView(f.id)} disabled={!f.id}>
-                            View
-                          </Button>
-                          {f.status === 'recorded' && (
-                            <Button size="small" variant="danger" onClick={() => onVoid(p)} disabled={!f.id}>
-                              Void
-                            </Button>
-                          )}
-                        </div>
-                      </Td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </Table>
-          ) : (
-            <p className="px-[25px] pb-8 text-center text-[13px] text-muted">{voided ? 'No voided payouts in these dates.' : 'No payouts on record in these dates. Record one from your provider’s statement.'}</p>
-          )}
-          {!grouped && <Pager label="Payouts" pagination={data.pagination} shown={rows.length} paging={paging} onChange={update} />}
-          <p className="px-[25px] py-4 text-xs leading-relaxed text-muted max-[600px]:px-4">
-            Ledger net is what the payout’s payments, refunds and fees come to in the booking service; net payout is what the provider’s statement says it paid; the difference is the second less the first. Refunds and fees are negative. A payment can be in one payout at most. Voiding a payout keeps it on record and frees its payments for another.
-          </p>
-        </Section>
-
-        <Section title="Not in a payout yet" sub="Payments and refunds in these dates that no recorded payout covers — cash and transfers included" bodyClassName="p-0">
-          {open.length ? (
-            <Table label="Unsettled payments">
-              <thead>
-                <tr>
-                  <Th>Booking</Th>
-                  <Th>When</Th>
-                  <Th>What</Th>
-                  <Th align="right">Amount</Th>
-                  <Th align="right">Fee</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {open.map((x, i) => (
-                  <tr key={itemId(x) || i}>
-                    <Td>
-                      <span className="font-medium">{field(x, ['reference', 'booking_reference', 'booking_id']) ?? '—'}</span>
-                      {x.customer_name && <CellSub>{x.customer_name}</CellSub>}
+                {rows.map((p) => (
+                  <tr key={p.id}>
+                    <Td className="min-w-[190px]">
+                      <span className="font-medium">{payoutDay(p)}</span>
+                      <CellSub>
+                        {providerName(p.provider)} · {p.payout_id}
+                      </CellSub>
+                      {!p.has_items && <CellSub>No payments chosen</CellSub>}
+                      {p.status !== 'paid' && <StatusBadge status={payoutStatus(p.status)} className="mt-1.5" />}
                     </Td>
-                    <Td className="whitespace-nowrap">{dateTimeOf(field(x, ['at', 'received_at', 'refunded_at', 'created_at']), tz)}</Td>
-                    <Td>
-                      {isRefund(x) ? 'Refund' : `Payment${x.method ? ` · ${statusWord(x.method)}` : ''}`}
-                      {x.provider_reference && <CellSub>{x.provider_reference}</CellSub>}
-                    </Td>
-                    <Td align="right" className="whitespace-nowrap tabular-nums">
-                      {$(isRefund(x) ? -Math.abs(Number(x.amount_cents ?? 0)) : x.amount_cents, x.currency ?? cur, true)}
-                    </Td>
-                    <Td align="right" className="whitespace-nowrap tabular-nums">
-                      {$(-Math.abs(Number(x.processing_fee_cents ?? 0)), x.currency ?? cur, true)}
+                    <FigureCells row={p} currency={cur} />
+                    <Td align="right">
+                      <div className="flex justify-end gap-2">
+                        <Button size="small" onClick={() => onView(p.id)}>
+                          View
+                        </Button>
+                        <Button size="small" variant="danger" onClick={() => onVoid(p)}>
+                          Void
+                        </Button>
+                      </div>
                     </Td>
                   </tr>
                 ))}
               </tbody>
             </Table>
+          )}
+          <Pager label="Payouts" pagination={data.pagination} shown={rows.length} paging={paging} onChange={update} />
+          <p className="px-[25px] py-4 text-xs leading-relaxed text-muted max-[600px]:px-4">
+            Ledger net is what the payout’s payments, refunds and fees come to in the booking service; net payout is what the provider’s statement says it paid; the difference is the second less the first. Refunds and fees are negative. A payment can be in one payout at most. Voiding a payout takes it off this report and frees its payments for another.{waiting > 0 ? ' The totals count only paid payouts in net payout and the difference, so a pending or failed one leaves them out of step with ledger net.' : ''}
+          </p>
+        </Section>
+
+        <Section title="Not in a payout yet" sub="Payments and refunds in these dates that no recorded payout covers — cash and transfers included">
+          {openCount ? (
+            <dl aria-label="Unsettled totals" className="grid grid-cols-4 gap-3 max-[900px]:grid-cols-2">
+              {[
+                [count(open.payment_count, 'payment'), open.gross_payment_cents],
+                [count(open.refund_count, 'refund'), open.refund_cents],
+                ['Fees', open.processing_fees_cents],
+                ['Net', open.net_cents],
+              ].map(([k, v]) => (
+                <div key={String(k)} className="rounded-2xl bg-[#f4f7fc] px-3.5 py-3">
+                  <dt className="text-xs text-muted">{k}</dt>
+                  <dd className="mt-1 text-[15px] font-semibold tabular-nums">{$(Number(v ?? 0), cur, true)}</dd>
+                </div>
+              ))}
+            </dl>
           ) : (
-            <p className="px-[25px] py-8 text-center text-[13px] text-muted">Every payment and refund in these dates is in a payout.</p>
+            <p className="text-center text-[13px] text-muted">{kept ? 'Every payment and refund in these dates is in a payout.' : 'No payment or refund in these dates.'}</p>
           )}
         </Section>
       </div>
@@ -357,31 +325,8 @@ function Payouts({ data, query, paging, grouped, controls, update, reset, onView
   )
 }
 
-/** Where a 422 can point, and the form field that answers it. */
-const FIELD_OF = {
-  provider: 'provider',
-  provider_payout_id: 'reference',
-  provider_reference: 'reference',
-  payout_id: 'reference',
-  external_id: 'reference',
-  reference: 'reference',
-  payout_date: 'date',
-  paid_at: 'date',
-  arrival_date: 'date',
-  arrived_on: 'date',
-  date: 'date',
-  amount_cents: 'amount',
-  net_payout_cents: 'amount',
-  net_cents: 'amount',
-  amount: 'amount',
-  currency: 'currency',
-  payment_ids: 'items',
-  refund_ids: 'items',
-  items: 'items',
-  payments: 'items',
-  note: 'note',
-  notes: 'note',
-}
+/** Where a refusal can point, and the form field that answers it. */
+const FIELD_OF = { provider: 'provider', provider_payout_id: 'reference', payout_date: 'date', amount_cents: 'amount', currency: 'currency', payment_ids: 'items', note: 'note' }
 
 /**
  * The refusal's per-field messages, on the form's fields — and the ones
@@ -403,47 +348,70 @@ function placeErrors(fields) {
   return { mine, other }
 }
 
+/** How far back the payments offered for a payout go. Providers pay out within days of taking a card. */
+const DAYS_BACK = 14
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
 /**
  * Record a payout from a provider's statement: the provider, the payout id
- * the provider gave it, its date and amount, and which payments and refunds
- * it covers (from those no payout covers yet).
+ * the provider gave it, its date and amount, and which payments it covers.
  *
- * @param {{ unsettled: any[], currency: string, today: string, onClose: () => void, onRecorded: (p: any) => void }} props
+ * The service has no list of what isn't in a payout yet, so the payments
+ * offered are every one it took in the two weeks up to the payout
+ * (`GET /v2/payments`). One that's in a payout already is refused on saving,
+ * by id, and marked here. It has no list of refunds at all.
+ *
+ * @param {{ currency: string, tz: string, today: string, onClose: () => void, onRecorded: (p: any) => void }} props
  */
-function RecordPayout({ unsettled, currency, today, onClose, onRecorded }) {
+function RecordPayout({ currency, tz, today, onClose, onRecorded }) {
+  const state = useWorkspace()
   const [form, setForm] = useState({ provider: 'stripe', reference: '', date: today, amount: '', currency: currency || 'usd', note: '' })
   const [picked, setPicked] = useState(/** @type {string[]} */ ([]))
+  const [taken, setTaken] = useState(/** @type {string[]} */ ([]))
   const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}))
   const [other, setOther] = useState(/** @type {string[]} */ ([]))
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const chosen = unsettled.filter((x) => picked.includes(itemId(x)))
-  const ledgerNet = chosen.reduce((n, x) => n + (isRefund(x) ? -Math.abs(Number(x.amount_cents ?? 0)) : Number(x.amount_cents ?? 0)) - Math.abs(Number(x.processing_fee_cents ?? 0)), 0)
+  const dated = DATE.test(form.date)
+  const listed = useReport(api.paymentsIn, dated ? { date_from: zonedInstant(addDays(form.date, -DAYS_BACK), '00:00', tz), date_to: zonedInstant(addDays(form.date, 1), '00:00', tz) } : null)
+  const found = /** @type {any[]} */ (/** @type {any} */ (listed.data)?.payments ?? [])
+  // A payout is in one currency, and so is everything in it.
+  const payments = found.filter((x) => String(x.currency).toLowerCase() === form.currency)
+  const chosen = payments.filter((x) => picked.includes(x.id) && !taken.includes(x.id))
+  const ledgerNet = chosen.reduce((n, x) => n + Number(x.amount_cents ?? 0) - Number(x.processing_fee_cents ?? 0), 0)
   const amount = parseAmount(form.amount)
+  const gap = amount === null ? 0 : amount - ledgerNet
   const set = (/** @type {Partial<typeof form>} */ patch) => setForm({ ...form, ...patch })
   const save = async () => {
     /** @type {Record<string, string>} */
     const local = {}
     if (!form.reference.trim()) local.reference = 'Enter the payout ID from the provider’s statement.'
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) local.date = 'Choose the day the payout arrived.'
+    if (!dated) local.date = 'Choose the day the payout arrived.'
     if (amount === null) local.amount = 'Enter the amount paid out, like 1,250.00.'
     setErrors(local)
     setOther([])
     setProblem('')
-    if (Object.keys(local).length) return
+    if (Object.keys(local).length || amount === null) return
     setBusy(true)
     const r = await api.recordPayout({
       provider: form.provider,
       provider_payout_id: form.reference.trim(),
-      payout_date: form.date,
+      // The service wants an instant. Midday keeps it on the day typed in.
+      payout_date: zonedInstant(form.date, '12:00', tz),
       amount_cents: amount,
-      currency: form.currency.toLowerCase(),
-      payment_ids: chosen.filter((x) => !isRefund(x)).map(itemId),
-      refund_ids: chosen.filter(isRefund).map(itemId),
+      currency: form.currency,
+      payment_ids: chosen.map((x) => x.id),
       ...(form.note.trim() ? { note: form.note.trim() } : {}),
     })
     setBusy(false)
     if (r.ok) return onRecorded(r.data)
+    if (r.code === 'PAYOUT_CONFLICT') {
+      const items = /** @type {{ id: string }[]} */ (r.problem?.items ?? [])
+      if (!items.length) return setErrors({ reference: 'This payout ID is on record already. A voided payout keeps its ID too.' })
+      setTaken([...taken, ...items.map((x) => x.id)])
+      return setErrors({ items: `${items.length === 1 ? 'One payment you chose is' : `${items.length} payments you chose are`} in another payout, and no longer ticked. Check the rest, then record it again.` })
+    }
     const placed = placeErrors(r.fields)
     setErrors(placed.mine)
     setOther(placed.other)
@@ -518,39 +486,51 @@ function RecordPayout({ unsettled, currency, today, onClose, onRecorded }) {
           </Field>
         </div>
         <fieldset>
-          <legend className="mb-2 text-[13px] font-medium text-ink-soft">What it covers</legend>
-          {errors.items && <p className="mb-2 text-xs font-medium text-status-critical-fg">{errors.items}</p>}
-          {unsettled.length ? (
-            <>
-              <label className="mb-2 flex items-center gap-2 text-[13px] text-ink-soft">
-                <input type="checkbox" className="size-4 accent-accent" checked={picked.length === unsettled.length} onChange={(e) => setPicked(e.target.checked ? unsettled.map(itemId) : [])} />
-                Every payment and refund listed ({num(unsettled.length)})
-              </label>
-              <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
-                {unsettled.map((x) => (
-                  <li key={itemId(x)}>
-                    <label className="flex items-center gap-3 px-3.5 py-2.5 text-[13px]">
-                      <input type="checkbox" className="size-4 accent-accent" checked={picked.includes(itemId(x))} onChange={(e) => setPicked(e.target.checked ? [...picked, itemId(x)] : picked.filter((id) => id !== itemId(x)))} />
+          <legend className="mb-2 text-[13px] font-medium text-ink-soft">Payments it covers</legend>
+          {errors.items && (
+            <p role="alert" className="mb-2 text-xs font-medium text-status-critical-fg">
+              {errors.items}
+            </p>
+          )}
+          {listed.error ? (
+            <p className="text-[13px] text-muted">The payments didn’t load. {listed.error} You can record the payout without choosing any.</p>
+          ) : listed.loading && !listed.data ? (
+            <p className="text-[13px] text-muted">Loading payments…</p>
+          ) : payments.length ? (
+            <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+              {payments.map((x) => {
+                const gone = taken.includes(x.id)
+                return (
+                  <li key={x.id}>
+                    <label className={`flex items-center gap-3 px-3.5 py-2.5 text-[13px] ${gone ? 'text-muted' : ''}`}>
+                      <input type="checkbox" className="size-4 accent-accent" disabled={gone} checked={!gone && picked.includes(x.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, x.id] : picked.filter((id) => id !== x.id))} />
                       <span className="min-w-0 flex-1">
-                        <span className="font-medium">{field(x, ['reference', 'booking_reference', 'booking_id']) ?? 'A booking'}</span>
+                        <span className="font-medium">{bookingOf(state, x)}</span>
                         <span className="text-muted">
                           {' '}
-                          · {isRefund(x) ? 'refund' : 'payment'} · {String(field(x, ['at', 'received_at', 'refunded_at']) ?? '').slice(0, 10)}
-                          {x.provider_reference ? ` · ${x.provider_reference}` : ''}
+                          · {dateTimeOf(x.received_at, tz)} · {statusWord(x.method ?? 'payment')}
+                          {x.reference ? ` · ${x.reference}` : ''}
+                          {gone ? ' · in another payout' : ''}
                         </span>
                       </span>
-                      <span className="tabular-nums">{$(isRefund(x) ? -Math.abs(Number(x.amount_cents ?? 0)) : x.amount_cents, x.currency ?? currency, true)}</span>
+                      <span className="tabular-nums">{$(x.amount_cents, x.currency, true)}</span>
                     </label>
                   </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted">
-                {chosen.length ? `${count(chosen.length, 'item')} chosen · the ledger makes it ${$(ledgerNet, currency, true)}${amount !== null ? `, ${amount - ledgerNet ? `${$(amount - ledgerNet, currency, true)} from what was paid out` : 'the same as what was paid out'}` : ''}.` : 'Choose what the statement says this payout covered. A payment can be in one payout at most.'}
-              </p>
-            </>
+                )
+              })}
+            </ul>
           ) : (
-            <p className="text-[13px] text-muted">No payment in the dates chosen is waiting for a payout. Change the dates on the report to find older ones, or record the payout without them.</p>
+            <p className="text-[13px] text-muted">No payment came in during the two weeks up to the payout date. You can record the payout without any.</p>
           )}
+          {chosen.length > 0 && (
+            <p className="mt-2 text-xs text-ink-soft">
+              {count(chosen.length, 'payment')} chosen · the ledger makes it {$(ledgerNet, form.currency, true)}
+              {amount === null ? '' : gap ? `, ${$(gap, form.currency, true)} from what was paid out` : ', the same as what was paid out'}.
+            </p>
+          )}
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            These are the payments from the two weeks up to the payout date{found.length >= api.PAYMENTS_LISTED ? ` (the latest ${num(api.PAYMENTS_LISTED)})` : ''}. The booking service doesn’t say which are in a payout already, but refuses those when you record this one. Refunds can’t be chosen here, so one the provider took off shows as a difference. If you choose no payments, the whole amount does.
+          </p>
         </fieldset>
         {!CONNECTED && <p className="text-xs text-muted">On the sample workspace the payout is kept until the page reloads.</p>}
       </form>
@@ -560,16 +540,13 @@ function RecordPayout({ unsettled, currency, today, onClose, onRecorded }) {
 
 /** @param {{ payout: any, onClose: () => void, onVoided: () => void }} props */
 function VoidPayout({ payout, onClose, onVoided }) {
-  const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const f = figures(payout)
   const go = async () => {
-    if (!reason.trim()) return setError('Say why it’s being voided — the reason stays on record.')
     setBusy(true)
-    const r = await api.voidPayout(f.id, reason.trim())
+    const r = await api.voidPayout(payout.id)
     setBusy(false)
-    if (!r.ok) return setError(r.fields?.reason ?? r.error)
+    if (!r.ok) return setError(r.error)
     onVoided()
   }
   return (
@@ -577,7 +554,7 @@ function VoidPayout({ payout, onClose, onVoided }) {
       open
       onClose={onClose}
       title="Void this payout?"
-      description={`${PROVIDERS[/** @type {keyof typeof PROVIDERS} */ (f.provider)] ?? f.provider} payout ${f.reference}`}
+      description={`${providerName(payout.provider)} payout ${payout.payout_id}`}
       footer={
         <>
           <Button onClick={onClose}>Keep it</Button>
@@ -587,11 +564,14 @@ function VoidPayout({ payout, onClose, onVoided }) {
         </>
       }
     >
-      <div className="grid gap-4 text-[14px] text-ink-soft">
-        <p>For a payout entered in error. It stays on record, marked voided, and the payments it covered can go into another payout. Nothing is sent to the provider.</p>
-        <Field label="Why" required error={error || null}>
-          <Textarea value={reason} maxLength={255} onChange={(e) => setReason(e.target.value)} placeholder="Typed the wrong payout ID" />
-        </Field>
+      <div className="grid gap-3 text-[14px] text-ink-soft">
+        <p>For a payout entered in error. It comes off this report, and the payments it covered can go into another payout. Nothing is sent to the provider.</p>
+        <p>The booking service keeps the payout ID, so {payout.payout_id} can’t be recorded again afterwards. Voiding can’t be undone.</p>
+        {error && (
+          <p role="alert" className="text-xs font-medium text-status-critical-fg">
+            {error}
+          </p>
+        )}
       </div>
     </Modal>
   )
@@ -600,8 +580,8 @@ function VoidPayout({ payout, onClose, onVoided }) {
 /** @param {string} id @param {{ signal?: AbortSignal }} o */
 const readPayout = (id, o) => api.payout(id, o)
 
-/** @param {{ id: string, onClose: () => void }} props */
-function PayoutDialog({ id, onClose }) {
+/** @param {{ id: string, tz: string, onClose: () => void }} props */
+function PayoutDialog({ id, tz, onClose }) {
   const report = useReport(readPayout, id)
   return (
     <Modal
@@ -616,73 +596,72 @@ function PayoutDialog({ id, onClose }) {
       }
     >
       <ReportState report={report} label="The payout">
-        {(data) => <PayoutDetail data={data} />}
+        {(data) => <PayoutDetail data={data} tz={tz} />}
       </ReportState>
     </Modal>
   )
 }
 
-/** @param {{ data: any }} props */
-function PayoutDetail({ data }) {
+/**
+ * One payout and what it covers. The service sends the payments and refunds
+ * but not what they come to, so that is added up here: both lists' amounts
+ * and fees are positive, and fees always come off.
+ *
+ * @param {{ data: any, tz: string }} props
+ */
+function PayoutDetail({ data: p, tz }) {
   const state = useWorkspace()
-  const tz = state.workspace.timezone
-  const p = data?.payout ?? data
-  const f = figures(p)
   const cur = p.currency ?? null
-  const items = listOf(data, ['items', 'transactions', 'payout_items'])
-  const by = field(p, ['created_by', 'recorded_by'])
+  const pays = /** @type {any[]} */ (p.payments ?? [])
+  const backs = /** @type {any[]} */ (p.refunds ?? [])
+  const sum = (/** @type {any[]} */ xs, /** @type {string} */ k) => xs.reduce((n, x) => n + Number(x[k] ?? 0), 0)
+  const fees = -(sum(pays, 'processing_fee_cents') + sum(backs, 'processing_fee_cents'))
+  const ledgerNet = sum(pays, 'amount_cents') - sum(backs, 'amount_cents') + fees
+  const items = [...pays.map((x) => ({ ...x, back: false })), ...backs.map((x) => ({ ...x, back: true }))]
   return (
     <div className="grid gap-5 text-[13px]">
       <p className="text-ink-soft">
-        {PROVIDERS[/** @type {keyof typeof PROVIDERS} */ (f.provider)] ?? f.provider} · payout {f.reference} · {dayText(f.date, tz)} · <StatusBadge status={statusWord(f.status)} />
+        {providerName(p.provider)} · payout {p.provider_payout_id} · {p.payout_date ? formatCalendarDate(localDate(p.payout_date, tz), 'medium') : '—'} · <StatusBadge status={payoutStatus(p.status)} />
       </p>
-      {f.status === 'voided' && (
-        <p className="rounded-xl bg-status-critical-bg px-4 py-3 text-status-critical-fg">
-          Voided {p.voided_at ? dateTimeOf(p.voided_at, tz) : ''}
-          {p.void_reason ? ` — ${p.void_reason}` : ''}
-        </p>
-      )}
       <dl className="grid grid-cols-4 gap-4 max-[600px]:grid-cols-2">
         {[
-          ['Paid out', $(f.net, cur, true)],
-          ['Ledger net', $(f.computed, cur, true)],
-          ['Difference', $(f.difference, cur, true)],
-          ['Fees on the ledger', $(f.fees, cur, true)],
+          ['Paid out', p.amount_cents],
+          ['Ledger net', ledgerNet],
+          ['Difference', p.amount_cents - ledgerNet],
+          ['Fees on the ledger', fees],
         ].map(([k, v]) => (
           <div key={k} className="rounded-2xl bg-[#f4f7fc] px-4 py-3">
             <dt className="text-xs text-muted">{k}</dt>
-            <dd className="mt-1 text-[17px] font-semibold tabular-nums">{v}</dd>
+            <dd className="mt-1 text-[17px] font-semibold tabular-nums">{$(v, cur, true)}</dd>
           </div>
         ))}
       </dl>
-      {(p.note || by || p.created_at) && (
-        <p className="text-ink-soft">
-          {p.note ? `${p.note} ` : ''}
-          <span className="text-muted">
-            Recorded{by ? ` by ${state.staff.find((u) => u.id === by)?.name ?? by}` : ''}
-            {p.created_at ? ` · ${dateTimeOf(p.created_at, tz)}` : ''}
-          </span>
-        </p>
-      )}
+      <p className="text-ink-soft">
+        {p.note ? `${p.note} ` : ''}
+        <span className="text-muted">
+          Recorded{p.recorded_by ? ` by ${state.staff.find((u) => u.id === p.recorded_by)?.name ?? p.recorded_by}` : ''}
+          {p.created_at ? ` · ${dateTimeOf(p.created_at, tz)}` : ''}
+        </span>
+      </p>
       <section>
         <h3 className="mb-2 font-display text-[15px] font-[550]">What it covers</h3>
         {items.length ? (
           <ul className="divide-y divide-line">
-            {items.map((x, i) => (
-              <li key={itemId(x) || i} className="flex items-center justify-between gap-3 py-2">
+            {items.map((x) => (
+              <li key={x.id} className="flex items-center justify-between gap-3 py-2">
                 <span>
-                  <span className="font-medium">{field(x, ['reference', 'booking_reference', 'booking_id']) ?? 'A booking'}</span>
+                  <span className="font-medium">{bookingOf(state, x)}</span>
                   <span className="text-muted">
                     {' '}
-                    · {isRefund(x) ? 'refund' : 'payment'} · {dateTimeOf(field(x, ['at', 'received_at', 'refunded_at']), tz)}
+                    · {x.back ? 'refund' : 'payment'} · {dateTimeOf(x.at, tz)}
                   </span>
                 </span>
-                <span className="tabular-nums">{$(isRefund(x) ? -Math.abs(Number(x.amount_cents ?? 0)) : x.amount_cents, cur, true)}</span>
+                <span className="tabular-nums">{$(x.back ? -x.amount_cents : x.amount_cents, cur, true)}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-muted">No payments or refunds are attached to it.</p>
+          <p className="text-muted">No payments were chosen for it, so the whole amount shows as a difference.</p>
         )}
       </section>
     </div>

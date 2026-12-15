@@ -32,6 +32,7 @@ npm run dev
 | `npm run build`   | Production build to `dist/`        |
 | `npm run preview` | Serve the production build locally |
 | `npm run lint`    | ESLint over the repo               |
+| `npm test`        | The deployment's proxy and password check, against a stand-in API |
 | `npm run e2e`     | Browser flows for every finished section, against `npm run dev:sample -- --port 5199` — see [e2e/README.md](e2e/README.md) |
 
 ### The backend
@@ -105,9 +106,9 @@ and rescheduling are connected — taking a payment, moving a trip and changing
 its party; and sending, editing or versioning a quote. The sample workspace keeps all of them.
 
 The dev server proxies `/v2` and `/health` to `http://127.0.0.1:8000`
-(override with `BACKEND_URL`), because the API sends no CORS headers. A
-deployed console needs the same: the API on the same origin behind a reverse
-proxy, or CORS on the API. The contract is
+(override with `BACKEND_URL`, and `ADMIN_API_KEY` for a backend that asks for
+one). A deployment does the same with a server-side proxy that holds the
+backend's key, behind a password: [DEPLOY.md](DEPLOY.md). The contract is
 [`/openapi.json`](http://127.0.0.1:8000/openapi.json), with Swagger UI at `/docs`.
 
 ## Where things live

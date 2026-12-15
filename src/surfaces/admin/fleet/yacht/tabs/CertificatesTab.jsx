@@ -7,6 +7,7 @@ import { useToast } from '../../../../../hooks/useToast'
 import { CERTIFICATE_WARNING_DAYS, certificateKinds, certificateLabel, certificateState } from '../../../../../domain/yachts'
 import { formatCalendarDate } from '../../../../../domain/time'
 import { attachCertificateFile, certificateFileUrl, deleteCertificate, loadCertificateFiles, removeCertificateFile } from '../../../../../api/yachts'
+import { canStore } from '../../../../../api/source'
 import { ReasonDialog } from '../../../../../ui/ReasonDialog'
 import { cx } from '../../../../../lib/cx'
 import { CertificateDialog } from './CertificateDialog'
@@ -55,6 +56,7 @@ export function CertificatesTab({ state, yacht, record, canEdit }) {
     loadCertificateFiles(record.id)
   }, [record.id])
 
+  const numbered = canStore('certificateNumbers')
   const kinds = certificateKinds(record)
   const problems = kinds.filter(({ required, current }) => {
     const { state: st } = certificateState(current, today)
@@ -139,8 +141,12 @@ export function CertificatesTab({ state, yacht, record, canEdit }) {
               {current ? (
                 <>
                   <dl className="mt-3 grid grid-cols-4 gap-3 text-[13px] max-[900px]:grid-cols-2 max-[600px]:grid-cols-1">
-                    <Detail label={kind === 'insurance' ? 'Policy number' : 'Number'} value={current.reference} />
-                    <Detail label="Issued by" value={current.issuer} />
+                    {numbered && (
+                      <>
+                        <Detail label={kind === 'insurance' ? 'Policy number' : 'Number'} value={current.reference} />
+                        <Detail label="Issued by" value={current.issuer} />
+                      </>
+                    )}
                     <Detail label="Issued" value={current.issuedOn ? formatCalendarDate(current.issuedOn, 'medium') : ''} />
                     <Detail label="Expires" value={current.expires ? formatCalendarDate(current.expires, 'medium') : 'Doesn’t expire'} />
                   </dl>
@@ -212,9 +218,8 @@ export function CertificatesTab({ state, yacht, record, canEdit }) {
                   <ul className="mt-2 grid gap-1.5 text-xs text-muted">
                     {history.map((c) => (
                       <li key={c.id}>
-                        {c.reference || 'No number'}
-                        {c.issuer ? ` · ${c.issuer}` : ''}
-                        {' · '}
+                        {numbered && `${c.reference || 'No number'}${c.issuer ? ` · ${c.issuer}` : ''} · `}
+                        {!numbered && c.issuedOn && `issued ${formatCalendarDate(c.issuedOn, 'medium')} · `}
                         {c.expires ? `to ${formatCalendarDate(c.expires, 'medium')}` : 'no expiry'} · replaced
                         {canEdit && (
                           <button type="button" className="ml-2 font-medium text-status-critical-fg hover:underline" onClick={() => setDeleting(c)}>
@@ -246,7 +251,7 @@ export function CertificatesTab({ state, yacht, record, canEdit }) {
       {deleting && (
         <ReasonDialog
           title={`Delete this ${certificateLabel(deleting.kind).toLowerCase()}?`}
-          description={[deleting.reference || 'No number', deleting.issuer, deleting.expires ? `to ${formatCalendarDate(deleting.expires, 'medium')}` : ''].filter(Boolean).join(' · ')}
+          description={[numbered && (deleting.reference || 'No number'), deleting.issuer, deleting.expires ? `to ${formatCalendarDate(deleting.expires, 'medium')}` : ''].filter(Boolean).join(' · ')}
           notice={`For a certificate recorded by mistake — on the wrong yacht, or twice. It goes for good${deleting.file ? ', with its scan' : ''}. An expired one isn’t a mistake: renew it instead, and it stays as history.`}
           tone="warning"
           label=""

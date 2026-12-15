@@ -140,9 +140,11 @@ export function OperationalTab({ state, experience, draft, setDraft, canEdit }) 
         <Field label="Setup · minutes" hint="Before guests board — for a wedding, the ceremony setup.">
           <Input type="number" inputMode="numeric" min={0} max={1440} value={d.setupMinutes} placeholder="Yacht’s own" onChange={(e) => set({ setupMinutes: e.target.value })} />
         </Field>
-        <Field label="Breakdown · minutes" hint="After guests leave.">
-          <Input type="number" inputMode="numeric" min={0} max={1440} value={d.breakdownMinutes} placeholder="Yacht’s own" onChange={(e) => set({ breakdownMinutes: e.target.value })} />
-        </Field>
+        {canStore('tourTypeBreakdown') && (
+          <Field label="Breakdown · minutes" hint="After guests leave.">
+            <Input type="number" inputMode="numeric" min={0} max={1440} value={d.breakdownMinutes} placeholder="Yacht’s own" onChange={(e) => set({ breakdownMinutes: e.target.value })} />
+          </Field>
+        )}
         <Field label="Minimum turnaround · minutes" hint="Floor under the yacht’s turnaround before the next charter.">
           <Input type="number" inputMode="numeric" min={0} max={1440} value={d.minTurnaroundMinutes} placeholder="Yacht’s own" onChange={(e) => set({ minTurnaroundMinutes: e.target.value })} />
         </Field>

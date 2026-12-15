@@ -6,7 +6,7 @@ import { Icon } from '../../../../ui/Icon'
 import { StatusBadge } from '../../../../components/StatusBadge'
 import { AuditTimeline } from '../../../../components/AuditTimeline'
 import { YACHT_STATUS } from '../../../../domain/status'
-import { MAINTENANCE_KINDS, isOpenWindow, publishReadiness, windowLabel } from '../../../../domain/yachts'
+import { isOpenWindow, maintenanceLabel, publishReadiness, windowLabel } from '../../../../domain/yachts'
 import { lastService, upcomingOn } from '../../../../domain/fleet'
 import { formatCalendarDate } from '../../../../domain/time'
 import { cx } from '../../../../lib/cx'
@@ -131,7 +131,7 @@ export function YachtAside({ state, yacht, perms, onChangeStatus, onDelete, dirt
           <Row label="Active offerings" value={offerings ? String(offerings) : 'None'} />
           <Row
             label="Maintenance"
-            value={nextWindow ? `${MAINTENANCE_KINDS[/** @type {keyof typeof MAINTENANCE_KINDS} */ (nextWindow.kind)]}, ${windowLabel(nextWindow)}` : 'None scheduled'}
+            value={nextWindow ? `${canStore('maintenanceDetails') ? `${maintenanceLabel(nextWindow)}, ` : ''}${windowLabel(nextWindow)}` : 'None scheduled'}
           />
           <Row
             label="Next service due"

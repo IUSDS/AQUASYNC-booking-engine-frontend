@@ -394,6 +394,10 @@ const PAGE = 500
  * `customerPrivacy` in api/source.js), so a connected record carries none.
  * An archived customer keeps their place, marked by `archivedAt`.
  *
+ * The API's list leaves out the postal code, country and language; only one
+ * customer read on their own has them. `detailed` says this record does:
+ * until then they're blank because they're not known (`readCustomer`).
+ *
  * @param {any} r
  * @param {string} tz
  * @returns {Customer}
@@ -403,14 +407,16 @@ export function customerFromApi(r, tz) {
   // Marketing consent only ever turns on in the API, with when and where (`widget:<id>` from a widget's checkout).
   const consentAt = /** @type {string} */ (apiInstant(r.marketing_consent_at)) || createdAt
   const consentFrom = String(r.marketing_consent_source ?? '')
+  const detailed = 'postal_code' in r
   return /** @type {Customer} */ ({
     id: r.id,
     name: r.full_name ?? '',
     email: r.email || null,
     phone: r.phone || null,
-    language: r.language || 'en',
+    language: detailed ? r.language || 'en' : '',
     postalCode: r.postal_code ?? '',
     country: r.country ?? '',
+    detailed,
     tags: [],
     notes: [],
     consents: r.marketing_consent
@@ -461,6 +467,21 @@ export async function loadCustomers() {
 }
 
 /**
+ * Read one customer in full — the list has no postal code, country or
+ * language — when their page or their details are opened.
+ *
+ * @param {string} id
+ * @returns {Promise<Result>}
+ */
+export async function readCustomer(id) {
+  if (!CONNECTED || /** @type {any} */ (find(id))?.detailed) return { ok: true }
+  const r = await get(`${PATH}/${id}`)
+  if (!r.ok) return fail(r.error)
+  keepCustomer(customerFromApi(r.data, getState().workspace.timezone))
+  return { ok: true }
+}
+
+/**
  * A save the API refused for an address already on file. It says whose only
  * by the address, and every customer is loaded, so look them up.
  *
@@ -503,6 +524,8 @@ export async function saveCustomerOnline(id, input, openedAt = null) {
   const language = input.language ?? current?.language ?? 'en'
   if (postalCode.length > 20) return fail('Keep the postal code under 20 characters.')
   if (country && !/^[A-Z]{2}$/.test(country)) return fail('Enter the country as its two-letter code, like US or GB.')
+  // The API takes a two-letter code or nothing at all, and nothing leaves the country as it was.
+  if (!country && /** @type {any} */ (current)?.country) return fail('A country can’t be cleared once it’s saved. Put it back, or enter another.')
   if (name.length < 2) return fail('Enter their name.')
   if (!EMAIL.test(email)) return fail('Enter an email address — it’s how the customer record is matched.')
   if (phone && phone.replace(/\D/g, '').length < 7) return fail('That phone number looks too short. Include the country code, like +1 941 555 0148.')
@@ -511,7 +534,7 @@ export async function saveCustomerOnline(id, input, openedAt = null) {
   if (twin) return { ok: false, error: `${email} is already ${twin.name}’s. Open their record instead of making a second one.`, duplicateId: twin.id }
 
   if (!current) {
-    const r = await post(PATH, { full_name: name, email, phone: phone || null, company_name: companyName || null, notes: notes || null, postal_code: postalCode || null, country: country || null, language })
+    const r = await post(PATH, { full_name: name, email, phone: phone || null, company_name: companyName || null, notes: notes || null, postal_code: postalCode || null, country: country || null, ...(input.language ? { language } : {}) })
     if (!r.ok) return conflict(r, email, null)
     const record = customerFromApi(r.data, s.workspace.timezone)
     keepCustomer(record)

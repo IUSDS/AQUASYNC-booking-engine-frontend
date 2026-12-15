@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Panel, PanelHead } from '../../../ui/Panel'
 import { Button } from '../../../ui/Button'
 import { Modal } from '../../../ui/Modal'
@@ -13,6 +12,7 @@ import { StatusBadge } from '../../../components/StatusBadge'
 import { refundRows } from '../../../domain/payments'
 import { formatMoney, money } from '../../../domain/money'
 import { formatDateTime } from '../../../domain/time'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * Refunds (Screen 23 "refunds with policy links"): each with the policy tier
@@ -50,9 +50,9 @@ export function RefundsView({ state }) {
               <tr key={r.refund.id}>
                 <Td className="whitespace-nowrap">{formatDateTime(r.refund.at, tz, 'medium')}</Td>
                 <Td>
-                  <Link to={`/bookings/${r.booking.id}/payments`} className="font-medium text-accent hover:underline">
+                  <BookingLink bookingId={r.booking.id} tab="payments" className="font-medium text-accent hover:underline">
                     {r.booking.id}
-                  </Link>
+                  </BookingLink>
                   <CellSub>{r.contact?.name}</CellSub>
                 </Td>
                 <Td>
@@ -62,9 +62,9 @@ export function RefundsView({ state }) {
                 <Td>
                   {r.tier !== null ? `${r.tier}% tier` : 'Goodwill'}
                   <CellSub>
-                    <Link to={`/bookings/${r.booking.id}/payments`} className="hover:text-accent hover:underline">
+                    <BookingLink bookingId={r.booking.id} tab="payments" className="hover:text-accent hover:underline">
                       {r.policy}
-                    </Link>{' '}
+                    </BookingLink>{' '}
                     · of {formatMoney(r.paid, { cents: true })} paid
                   </CellSub>
                 </Td>

@@ -1,20 +1,20 @@
-import { Link } from 'react-router-dom'
 import { Icon } from '../../../../ui/Icon'
+import { BookingLink } from '../../../../components/BookingLink'
 import { cx } from '../../../../lib/cx'
 
 /**
  * The bookings a window or blackout lands on, shown before it is saved
  * (PRD §13.5 — "before saving, the system lists every confirmed booking that
  * overlaps"). It states the promise in words every time: these become tasks,
- * nothing is cancelled.
+ * nothing is cancelled. A booking opens over the dialog, so the window being
+ * drawn up is still there when it's closed.
  *
  * @param {{
  *   views: import('../../../../domain/bookings').BookingView[],
  *   blocks: boolean,
- *   onNavigate?: () => void,
  * }} props
  */
-export function AffectedBookings({ views, blocks, onNavigate }) {
+export function AffectedBookings({ views, blocks }) {
   const fresh = views.filter((v) => !v.booking.flag)
   const flagged = views.length - fresh.length
 
@@ -47,9 +47,9 @@ export function AffectedBookings({ views, blocks, onNavigate }) {
         {views.map((v) => (
           <li key={v.id} className="flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg bg-white/80 px-3 py-2">
             <span>
-              <Link to={`/bookings/${v.id}`} onClick={onNavigate} className="font-semibold text-accent hover:underline">
+              <BookingLink bookingId={v.id} className="font-semibold text-accent hover:underline">
                 {v.id}
-              </Link>{' '}
+              </BookingLink>{' '}
               · {v.customer?.name} · {v.guests} guests
             </span>
             <span className="text-xs text-muted">

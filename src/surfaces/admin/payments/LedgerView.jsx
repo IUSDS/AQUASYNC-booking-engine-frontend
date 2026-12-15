@@ -14,6 +14,7 @@ import { formatDateTime, localDate } from '../../../domain/time'
 import { downloadCsv } from '../../../lib/csv'
 import { liveParams } from '../../../lib/url'
 import { cx } from '../../../lib/cx'
+import { BookingLink } from '../../../components/BookingLink'
 
 const KINDS = [
   { key: '', label: 'Everything' },
@@ -129,9 +130,9 @@ export function LedgerView({ state }) {
                 <Td className="whitespace-nowrap">{formatDateTime(r.at, tz, 'medium')}</Td>
                 <Td>
                   {r.bookingId ? (
-                    <Link to={`/bookings/${r.bookingId}/payments`} className="font-medium text-accent hover:underline">
+                    <BookingLink bookingId={r.bookingId} tab="payments" className="font-medium text-accent hover:underline">
                       {r.bookingId}
-                    </Link>
+                    </BookingLink>
                   ) : (
                     <Link to="/payments/orphaned" className="font-medium text-status-critical-fg hover:underline">
                       No booking

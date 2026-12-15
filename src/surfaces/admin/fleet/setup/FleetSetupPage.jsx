@@ -18,7 +18,7 @@ import { formatDuration, zoneLabel } from '../../../../domain/time'
 import {
   AMENITY_GROUPS, HULL_TYPES, PROPULSIONS, categoriesInOrder, formatCoordinates, isArchived, isTimeZone, optionLabel, resolveFleet,
 } from '../../../../domain/fleetSetup'
-import { CONNECTED, hasRealData } from '../../../../api/source'
+import { CONNECTED, canStore, hasRealData } from '../../../../api/source'
 import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { fleetPermissions } from '../permissions'
 import { FleetTabs } from '../FleetTabs'
@@ -399,17 +399,18 @@ function RegionsView({ state, edit }) {
 function CategoriesView({ state, edit }) {
   const categories = [...categoriesInOrder(state.yachtCategories.filter((c) => !isArchived(c))), ...categoriesInOrder(state.yachtCategories.filter(isArchived))]
   const yachtsKnown = hasRealData('yachts')
+  const details = canStore('categoryDetails')
   return (
     <Panel>
-      <PanelHead title="Yacht categories" sub="What kind of boat each yacht is. Experiences choose which categories they can run on; the booking site filters by them, in this order." />
+      <PanelHead title="Yacht categories" sub="What kind of boat each yacht is. Experiences choose which categories they can run on; the booking site filters by them." />
       {categories.length ? (
         <Table label="Yacht categories">
           <thead>
             <tr>
-              <Th align="right">Order</Th>
+              {details && <Th align="right">Order</Th>}
               <Th>Category</Th>
-              <Th>Hull</Th>
-              <Th>Propulsion</Th>
+              {details && <Th>Hull</Th>}
+              {details && <Th>Propulsion</Th>}
               {yachtsKnown && <Th align="right">Yachts</Th>}
               <Th>Status</Th>
               <EditHead edit={edit} />
@@ -418,15 +419,17 @@ function CategoriesView({ state, edit }) {
           <tbody>
             {categories.map((c) => (
               <tr key={c.id} className="hover:bg-row-hover/70">
-                <Td align="right" className="w-16 tabular-nums">
-                  {c.displayOrder}
-                </Td>
+                {details && (
+                  <Td align="right" className="w-16 tabular-nums">
+                    {c.displayOrder}
+                  </Td>
+                )}
                 <Td className="min-w-[190px]">
                   <span className="font-medium">{c.name}</span>
                   {c.slug && <CellSub>{c.slug}</CellSub>}
                 </Td>
-                <Td>{optionLabel(HULL_TYPES, c.hullType) || <span className="text-muted">—</span>}</Td>
-                <Td>{optionLabel(PROPULSIONS, c.propulsion) || <span className="text-muted">—</span>}</Td>
+                {details && <Td>{optionLabel(HULL_TYPES, c.hullType) || <span className="text-muted">—</span>}</Td>}
+                {details && <Td>{optionLabel(PROPULSIONS, c.propulsion) || <span className="text-muted">—</span>}</Td>}
                 {yachtsKnown && (
                   <Td align="right" className="tabular-nums">
                     {state.yachts.filter((y) => y.categoryId === c.id && y.status !== 'retired').length}
@@ -461,7 +464,7 @@ function AmenitiesView({ state, edit }) {
           <thead>
             <tr>
               <Th>Amenity</Th>
-              <Th>Group</Th>
+              {canStore('amenityDetails') && <Th>Group</Th>}
               <Th>Booking site filter</Th>
               {yachtsKnown && <Th align="right">Yachts</Th>}
               <Th>Status</Th>
@@ -475,7 +478,7 @@ function AmenitiesView({ state, edit }) {
                   <span className="font-medium">{a.name}</span>
                   {a.icon && <CellSub>Icon {a.icon}</CellSub>}
                 </Td>
-                <Td>{optionLabel(AMENITY_GROUPS, a.group) || <span className="text-muted">—</span>}</Td>
+                {canStore('amenityDetails') && <Td>{optionLabel(AMENITY_GROUPS, a.group) || <span className="text-muted">—</span>}</Td>}
                 <Td>{a.filterable ? 'Yes' : <span className="text-muted">No</span>}</Td>
                 {yachtsKnown && (
                   <Td align="right" className="tabular-nums">

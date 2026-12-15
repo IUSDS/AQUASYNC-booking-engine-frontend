@@ -5,6 +5,7 @@ import { CONNECTED } from './source'
 import { galleryFromApi, galleryProblem, saveGallery } from './gallery'
 import { isOnline } from '../domain/embeds'
 import { lookup } from '../domain/bookings'
+import { money } from '../domain/money'
 import { apiInstant } from '../domain/time'
 import { DEFAULT_SETTINGS, brandingToApi, normaliseOrigin, widgetProblem } from '../domain/widgets'
 
@@ -144,35 +145,29 @@ export async function loadWidgets() {
 }
 
 /**
- * @typedef {{ views: number | null, journeys: number | null, quotes: number | null, carts: number | null, orders: number | null, bookings: number | null, bookedCents: number | null, currency: string, from: string | null, to: string | null }} WidgetStats
+ * @typedef {{ views: number, journeys: number, quotes: number, carts: number, orders: number, bookings: number, booked: import('../domain/money').Money[], from: string, to: string }} WidgetStats
  */
 
 /**
- * A widget's numbers as the guest sees it, from the widget's own counters
- * (views and journeys) and its quotes, carts, orders and bookings. Booked is
- * what those bookings are worth, not money received.
+ * A widget's numbers: the visits its own page reports (opened, and started),
+ * then the quotes, carts, orders and bookings on record. Booked is what those
+ * orders came to, one amount for each currency, not money received.
  *
- * @param {any} d The API's answer — its totals on their own or under `totals`/`summary`.
+ * @param {any} d The API's answer, its figures day by day and under `totals`.
  * @returns {WidgetStats}
  */
 export function statsFromApi(d) {
-  const t = d?.totals ?? d?.summary ?? d ?? {}
-  /** @param {...unknown} vs */
-  const n = (...vs) => {
-    const v = vs.find((x) => typeof x === 'number' && Number.isFinite(x))
-    return typeof v === 'number' ? v : null
-  }
+  const t = d.totals
   return {
-    views: n(t.views, t.view_count, t.widget_views),
-    journeys: n(t.journeys, t.journeys_started, t.journey_count, t.starts),
-    quotes: n(t.quotes, t.quote_count),
-    carts: n(t.carts, t.cart_count),
-    orders: n(t.orders, t.order_count),
-    bookings: n(t.bookings, t.booking_count),
-    bookedCents: n(t.booked_cents, t.booked_total_cents, t.booking_total_cents),
-    currency: String(t.currency ?? d?.currency ?? 'usd'),
-    from: d?.from ?? d?.period?.from ?? null,
-    to: d?.to ?? d?.period?.to ?? null,
+    views: t.views,
+    journeys: t.journeys,
+    quotes: t.quotes,
+    carts: t.carts,
+    orders: t.orders,
+    bookings: t.bookings,
+    booked: Object.entries(t.booked_cents).map(([currency, cents]) => money(cents, currency)),
+    from: d.from,
+    to: d.to,
   }
 }
 
@@ -187,6 +182,7 @@ export function statsFromApi(d) {
 export async function widgetStats(id, signal) {
   const r = await get(`${WIDGETS}/${encodeURIComponent(id)}/stats`, { signal })
   if (!r.ok) return { ok: false, error: r.error }
+  if (!r.data?.totals) return { ok: false, error: 'The booking service sent the widget’s numbers in a shape this console doesn’t read.' }
   return { ok: true, stats: statsFromApi(r.data) }
 }
 

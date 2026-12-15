@@ -34,13 +34,16 @@ export const PRESET_LABELS = {
 }
 
 /**
- * The service's preset lists. Every report rebuilt in November 2026 speaks
- * `report` — Performance, Operations, Customers & marketing, Payouts — and
- * reads its window in the company's time zone. Three reports weren't rebuilt
- * and keep their old lists and their UTC days: the overview speaks `period`;
- * unsigned documents `simple`, which has "all" and no future; payment
- * reconciliation `accounting`, the only one with whole previous months. A
- * preset outside a family's list is sent as the dates it stands for instead.
+ * The service's preset lists. The Performance reports, customer types and the
+ * overview speak `period`; Operations, contacts, booking sources and payouts
+ * speak `report`, which adds "all" and "last 10 days"; unsigned documents
+ * `simple`, which has "all" and no future; payment reconciliation
+ * `accounting`, the only one with whole previous months. A preset outside a
+ * report's list is refused, so it is sent as the dates it stands for instead.
+ *
+ * The overview, unsigned documents and payment reconciliation weren't rebuilt
+ * in November 2026 and still read UTC days; every other report reads its
+ * window in the company's time zone.
  *
  * `fallback` is the family's default. Each rebuilt report has its own
  * (`REPORT_DEFAULTS`), which the screen passes to `windowFor`.
@@ -76,6 +79,7 @@ export const REPORT_DEFAULTS = {
   'sales-by-item': 'last_30_days',
   'bookings-by-user': 'last_30_days',
   'sales-by-user': 'last_30_days',
+  'bookings-by-customer': 'last_30_days',
   'booking-details': 'last_30_days',
   crew: 'last_30_days',
   'booking-sources': 'last_30_days',
@@ -87,6 +91,16 @@ export const REPORT_DEFAULTS = {
   'crew-payments': 'all',
   contacts: 'all',
 }
+
+/**
+ * The rebuilt reports that need a range with a beginning: no "all", and no
+ * "last 10 days". They're read by day or month, or (customer types) compare
+ * with what came before the range.
+ */
+const DATED = new Set(['bookings', 'sales', 'bookings-by-item', 'sales-by-item', 'bookings-by-user', 'sales-by-user', 'bookings-by-customer', 'customer-types'])
+
+/** The preset list a rebuilt report takes. @param {string} report @returns {'period' | 'report'} */
+export const familyOf = (report) => (DATED.has(report) ? 'period' : 'report')
 
 /** "The last N days, today included." */
 const ROLLING = { today: 1, last_3_days: 3, last_7_days: 7, last_10_days: 10, last_30_days: 30 }
@@ -230,14 +244,11 @@ export const SOURCES = { widget: 'Booking widget', website: 'Website', admin: 'S
 /** Who made a booking, as the by-user reports divide them. Online is never mixed with staff. */
 export const SELLER_KINDS = { staff: 'Staff', online: 'Online', unattributed: 'Not recorded' }
 
-/** Which date the rebuilt Operations and contact reports filter on. */
+/** Which date the rebuilt Operations reports filter on. */
 export const DATE_ON = { created: 'Booking date', availability: 'Trip date' }
 
 /** How far an underpaid booking has got with paying. */
 export const PAYMENT_STAGES = { pending_deposit: 'Deposit not paid', partial_payment: 'Part paid', unpaid: 'Nothing paid' }
-
-/** How the crew report shares a booking's money between its crew. */
-export const ALLOCATIONS = { split: 'Split between the crew', full: 'In full to each crew member' }
 
 /** The two ways Customer types can sort customers — both worked out, none recorded. */
 export const CLASSIFICATIONS = { new_returning: 'New or returning', business_individual: 'Business or individual' }
@@ -245,8 +256,11 @@ export const CLASSIFICATIONS = { new_returning: 'New or returning', business_ind
 /** How Booking sources divides its rows. */
 export const SOURCE_GROUPS = { channel: 'Online or direct', source: 'Each source', widget: 'Each booking widget' }
 
-/** A payout's state on record. */
-export const PAYOUT_STATUSES = { recorded: 'Recorded', voided: 'Voided' }
+/**
+ * A payout's state on record. One typed in here is paid — it's on the
+ * provider's statement. A voided one leaves the report altogether.
+ */
+export const PAYOUT_STATUSES = { paid: 'Paid', pending: 'Pending', failed: 'Failed' }
 
 /** Payment providers a payout can come from. No provider is connected; staff type each payout in from its statement. */
 export const PROVIDERS = { stripe: 'Stripe', square: 'Square', paypal: 'PayPal', adyen: 'Adyen', bank: 'Bank transfer', other: 'Other' }

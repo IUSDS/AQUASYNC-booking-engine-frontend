@@ -7,6 +7,7 @@ import { StatusBadge } from '../../../../components/StatusBadge'
 import { EMPLOYMENT, awayLabel, kindOf, priorityLabel, rolesLabel } from '../../../../domain/crew'
 import { rosterRows } from '../../../../domain/crewViews'
 import { formatCalendarDate, formatTime, localDate } from '../../../../domain/time'
+import { BookingLink } from '../../../../components/BookingLink'
 
 /**
  * The crew roster (PRD §11.3 Screen 24): roles, employment, status — and the
@@ -82,9 +83,9 @@ export function RosterView({ state }) {
                 <Td className="min-w-[160px]">
                   {next ? (
                     <>
-                      <Link to={`/bookings/${next.booking.id}/crew`} className="hover:text-accent hover:underline">
+                      <BookingLink bookingId={next.booking.id} tab="crew" className="hover:text-accent hover:underline">
                         {formatCalendarDate(localDate(next.booking.starts_at, next.booking.timezone), 'weekday')} · {formatTime(next.booking.starts_at, next.booking.timezone)}
-                      </Link>
+                      </BookingLink>
                       <CellSub>
                         {next.assignment.role} · {next.booking.id}
                         {upcoming > 1 ? ` · ${upcoming - 1} more` : ''}

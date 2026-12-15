@@ -5,7 +5,7 @@ import { deleteRow } from './deleting'
 import { CONNECTED } from './source'
 import { OWNER_ONLY, STALE, isOwner } from './pricing'
 import { money } from '../domain/money'
-import { POLICY_KINDS, nextVersion, policyProblem } from '../domain/policy'
+import { POLICY_KINDS, nextVersion, policyProblem, tierHours } from '../domain/policy'
 import { apiInstant } from '../domain/time'
 import { slug, uniqueId } from '../lib/ids'
 
@@ -54,7 +54,7 @@ const cancellationFromApi = (p) => ({
   version: String(p.version ?? 1),
   displayText: p.display_text ?? '',
   tiers: (p.tiers ?? [])
-    .map((/** @type {any} */ t) => ({ minHours: t.hours_before_start, refundPercent: Number(t.refund_percent), fee: money(t.fee_cents ?? 0), appliesTo: t.applies_to ?? 'total' }))
+    .map((/** @type {any} */ t) => ({ minHours: tierHours(t), refundPercent: Number(t.refund_percent), fee: money(t.fee_cents ?? 0), appliesTo: t.applies_to ?? 'total' }))
     .sort((/** @type {{ minHours: number }} */ a, /** @type {{ minHours: number }} */ b) => b.minHours - a.minHours),
   freeRebookDays: 0,
   rebookFee: money(0),
@@ -88,7 +88,7 @@ function toApi(kind, x) {
       name: x.name,
       display_text: x.displayText ?? '',
       weather_treatment: x.weatherTreatment,
-      tiers: x.tiers.map((/** @type {any} */ t) => ({ hours_before_start: t.minHours, refund_percent: t.refundPercent, fee_cents: t.fee?.amount_cents ?? 0, applies_to: t.appliesTo ?? 'total' })),
+      tiers: x.tiers.map((/** @type {any} */ t) => ({ days_before_start: t.minHours / 24, refund_percent: t.refundPercent, fee_cents: t.fee?.amount_cents ?? 0, applies_to: t.appliesTo ?? 'total' })),
     }
   }
   return {
@@ -175,6 +175,7 @@ export async function savePolicy(kind, id, input, { note, openedAt = null }) {
 
   if (CONNECTED) {
     if (kind === 'weather') return fail('Weather terms are part of each cancellation policy on the booking service.')
+    if (kind === 'cancellation' && fields.tiers.some((/** @type {{ minHours: number }} */ t) => t.minHours % 24)) return fail('Each step starts a whole number of days before departure.')
     if (kind === 'deposit' && current && current.balanceDaysBefore !== null && fields.balanceDaysBefore === null && fields.type !== 'full') {
       return fail('When the balance is due can’t be cleared once it’s set — change the number of days instead.')
     }

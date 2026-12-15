@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../../../ui/PageHeader'
 import { StatStrip } from '../../../ui/StatStrip'
@@ -16,7 +16,7 @@ import { AuditTimeline } from '../../../components/AuditTimeline'
 import { useWorkspace } from '../../../hooks/useWorkspace'
 import { useToast } from '../../../hooks/useToast'
 import { actorName } from '../../../api/audit'
-import { addNote, deleteCustomer, removeNote, saveCustomerOnline, setCustomerArchived } from '../../../api/customers'
+import { addNote, deleteCustomer, readCustomer, removeNote, saveCustomerOnline, setCustomerArchived } from '../../../api/customers'
 import { CONNECTED, canStore, waitingOn } from '../../../api/source'
 import { ModuleLoad } from '../../../components/ModuleLoad'
 import { ReasonDialog } from '../../../ui/ReasonDialog'
@@ -65,8 +65,25 @@ function Customer() {
   const toast = useToast()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState(/** @type {null | 'edit' | 'tags' | 'archive' | 'delete'} */ (null))
+  const [reading, setReading] = useState(false)
   const c = state.customers.find((x) => x.id === customerId)
   const perms = customerPermissions(state.session.role)
+  // Connected, the list they came from has no postal code, country or language: read the rest of the record.
+  const known = !CONNECTED || !c || Boolean(/** @type {any} */ (c).detailed)
+  useEffect(() => {
+    if (!known) void readCustomer(customerId)
+  }, [known, customerId])
+
+  // Never open the form on a record that's only part read: saving it would write those fields as blank.
+  const edit = async () => {
+    if (!known) {
+      setReading(true)
+      const r = await readCustomer(customerId)
+      setReading(false)
+      if (!r.ok) return toast(r.error)
+    }
+    setDialog('edit')
+  }
 
   if (!c) {
     return (
@@ -112,7 +129,7 @@ function Customer() {
                 c.phone,
                 CONNECTED ? c.companyName : '',
                 CONNECTED ? [/** @type {any} */ (c).postalCode, /** @type {any} */ (c).country].filter(Boolean).join(' ') : '',
-                `Emails in ${LANGUAGES[/** @type {keyof typeof LANGUAGES} */ (c.language)] ?? c.language}`,
+                c.language && `Emails in ${LANGUAGES[/** @type {keyof typeof LANGUAGES} */ (c.language)] ?? c.language}`,
                 CONNECTED && c.consents.some((x) => x.kind === 'marketing_email' && x.granted) ? 'Opted in to offers' : '',
               ]
                 .filter(Boolean)
@@ -121,7 +138,11 @@ function Customer() {
         actions={
           !erased && (
             <>
-              {perms.edit && <Button onClick={() => setDialog('edit')}>Edit details</Button>}
+              {perms.edit && (
+                <Button onClick={edit} disabled={reading}>
+                  Edit details
+                </Button>
+              )}
               {perms.edit && CONNECTED && (
                 <Button onClick={() => setDialog(c.archivedAt || x.bookings.length ? 'archive' : 'delete')}>{c.archivedAt ? 'Restore' : x.bookings.length ? 'Archive' : 'Delete'}</Button>
               )}

@@ -27,8 +27,8 @@ import { canAccess } from '../../../layout/navigation'
  * the basis does to a real party, so "per person with a minimum" is never
  * abstract.
  *
- * Connected, the booking service prices on rate cards, so the basis and
- * rate aren't here; a draft may have no policies yet, and an archived policy
+ * Connected, the booking service prices on rate cards and takes capacity from
+ * each offering, so the basis, rate and capacity aren't here; a draft may have no policies yet, and an archived policy
  * stays on the tour type that has it but can't be newly chosen.
  *
  * @param {BuilderTabProps} props
@@ -76,13 +76,15 @@ export function CommercialTab({ state, experience, draft, setDraft }) {
             <Input type="number" inputMode="numeric" min={2} value={d.minimumGuests} onChange={(e) => set({ minimumGuests: e.target.value })} />
           </Field>
         )}
-        <Field
-          label="Default capacity"
-          required
-          hint="Offerings can change it for each yacht — never above that yacht’s insured limit."
-        >
-          <Input type="number" inputMode="numeric" min={1} max={500} value={d.defaultCapacity} onChange={(e) => set({ defaultCapacity: e.target.value })} />
-        </Field>
+        {canStore('defaultCapacity') && (
+          <Field
+            label="Default capacity"
+            required
+            hint="Offerings can change it for each yacht — never above that yacht’s insured limit."
+          >
+            <Input type="number" inputMode="numeric" min={1} max={500} value={d.defaultCapacity} onChange={(e) => set({ defaultCapacity: e.target.value })} />
+          </Field>
+        )}
         {canStore('damageHold') && (
           <Field label="Damage hold at check-in" hint="Authorized on the guest’s card at the dock, released after the trip. Blank for none.">
             <MoneyInput value={d.damageHold} onChange={(e) => set({ damageHold: e.target.value })} placeholder="None" />

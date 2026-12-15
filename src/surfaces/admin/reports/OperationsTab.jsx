@@ -18,6 +18,7 @@ import { useExport } from './exporting'
 import { useReport } from './useReport'
 import { CANCEL_MONEY, VIEWS, pagingOf, reportQuery, viewOf } from './views'
 import { BookingDetailsView, CrewView, ResourceView } from './OperationsReports'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * Operations. Its first view is the chase lists — documents still to sign
@@ -53,10 +54,8 @@ function ChaseLists({ filters, today, reset, update, params, pills }) {
   const cancelColumns = useReport(api.cancelledColumns, {})
   const offered = /** @type {{ value: string, label: string }[]} */ (/** @type {any} */ (cancelColumns.data)?.columns ?? [])
   const pickable = offered.filter((x) => !CANCEL_MONEY.includes(x.value))
-  // Columns ticked off never take the money columns with them.
-  const money = offered.map((x) => x.value).filter((v) => CANCEL_MONEY.includes(v))
   const cpaging = pagingOf(params, 'c')
-  const cancelBase = { ...reportQuery('cancelled-bookings', filters, today, 'currency'), ...(asked.length ? { columns: [...asked, ...money.filter((m) => !asked.includes(m))] } : {}) }
+  const cancelBase = { ...reportQuery('cancelled-bookings', filters, today, 'currency'), ...(asked.length ? { columns: [...asked, ...CANCEL_MONEY] } : {}) }
   const docs = useReport(api.unsignedDocuments, docsQuery)
   const cancelled = useReport(api.cancelled, { ...cancelBase, ...cpaging.query })
   const crew = useReport(api.crewPayments, reportQuery('crew-payments', filters, today, 'currency'))
@@ -167,9 +166,9 @@ function Documents({ data, tz }) {
         {data.documents.map((/** @type {any} */ x) => (
           <tr key={x.document_id}>
             <Td>
-              <Link to={`/bookings/${encodeURIComponent(x.reference)}`} className="font-medium text-accent hover:underline">
+              <BookingLink bookingId={x.reference} className="font-medium text-accent hover:underline">
                 {x.reference}
-              </Link>
+              </BookingLink>
               <CellSub>
                 {x.customer_name}
                 {x.customer_email ? ` · ${x.customer_email}` : ''}
@@ -226,9 +225,9 @@ function CrewPayments({ data, tz }) {
                 <CellSub>{statusWord(p.role)}</CellSub>
               </Td>
               <Td>
-                <Link to={`/bookings/${encodeURIComponent(p.reference)}`} className="font-medium text-accent hover:underline">
+                <BookingLink bookingId={p.reference} className="font-medium text-accent hover:underline">
                   {p.reference}
-                </Link>
+                </BookingLink>
                 <CellSub>{statusWord(p.booking_status)}</CellSub>
               </Td>
               <Td>
@@ -262,15 +261,9 @@ const MONEY_HEADS = [
   ['cancellation_fee_cents', 'Cancellation fee'],
   ['refund_due_cents', 'Refund due'],
   ['refunded_cents', 'Refunded'],
-  ['refund_owed_cents', 'Refund still owed'],
+  ['refund_outstanding_cents', 'Refund still owed'],
   ['retained_cents', 'Kept'],
 ]
-
-/** The service may name "refund still owed" another way. @param {any} b */
-const owedOf = (b) => b.refund_owed_cents ?? b.refund_outstanding_cents ?? b.refund_remaining_cents ?? (b.refund_due_cents === null || b.refund_due_cents === undefined ? null : Math.max(0, b.refund_due_cents - (b.refunded_cents ?? 0)))
-
-/** @param {any} b @param {string} k */
-const moneyOf = (b, k) => (k === 'refund_owed_cents' ? owedOf(b) : k === 'retained_cents' ? (b.retained_cents ?? (b.paid_cents ?? 0) - (b.refunded_cents ?? 0)) : b[k])
 
 /**
  * Cancellations: paid, what the booking's terms keep (the cancellation fee)
@@ -286,7 +279,7 @@ function Cancellations({ data, tz, query, columns, selected, onColumns, pager })
   const zone = data.timezone ?? tz
   const shownCols = /** @type {string[]} */ (data.columns ?? []).filter((x) => !CANCEL_MONEY.includes(x))
   const s = data.summary ?? {}
-  const missing = Number(s.terms_missing_count ?? data.bookings.filter((/** @type {any} */ b) => b.refund_due_cents === null).length)
+  const missing = Number(s.terms_missing_count ?? 0)
   /** @type {Map<string, number>} */
   const reasons = new Map()
   for (const b of data.bookings) reasons.set(b.cancellation_reason ?? 'unspecified', (reasons.get(b.cancellation_reason ?? 'unspecified') ?? 0) + 1)
@@ -295,22 +288,23 @@ function Cancellations({ data, tz, query, columns, selected, onColumns, pager })
   const value = (b, col) => {
     const v = b[col]
     if (v === undefined || v === null || v === '') return '—'
-    if (col.endsWith('_cents')) return $(v, b.currency, true)
+    if (col.endsWith('_cents')) return $(v, data.currency, true)
     if (col.endsWith('_at')) return dateOf(v, zone)
     if (col === 'cancellation_reason') return reasonName(v)
     if (col === 'currency') return String(v).toUpperCase()
     return String(v)
   }
   const cell = (/** @type {any} */ b, /** @type {string} */ k) => {
-    const v = moneyOf(b, k)
-    if (v === null && (k === 'cancellation_fee_cents' || k === 'refund_due_cents' || k === 'refund_owed_cents')) return <span className="text-muted">No terms</span>
-    return v === undefined || v === null ? '—' : $(v, b.currency ?? data.currency, true)
+    const v = b[k]
+    // The fee, what's due back and what's still owed come from the terms; with none on record they're null.
+    if (v === null) return <span className="text-muted">No terms</span>
+    return v === undefined ? '—' : $(v, data.currency, true)
   }
-  const total = (/** @type {string} */ k) => (k === 'refund_owed_cents' ? (s.refund_owed_cents ?? s.refund_outstanding_cents) : k === 'retained_cents' ? (s.retained_cents ?? (s.paid_cents ?? 0) - (s.refunded_cents ?? 0)) : s[k])
+  const total = (/** @type {string} */ k) => s[k]
   const exportIt = () =>
     exporter(api.cancelled, query, fileName('cancelled-bookings', data.from ?? data.start_date, data.to ?? data.end_date), () => [
       ['Booking', 'Customer', 'Email', 'Yacht', 'Tour', ...shownCols.map((x) => labels[x] ?? x), ...MONEY_HEADS.map(([, h]) => h)],
-      ...data.bookings.map((/** @type {any} */ b) => [b.reference, b.customer_name, b.customer_email ?? '', b.yacht, b.tour_type, ...shownCols.map((x) => (x.endsWith('_cents') ? csv$(b[x]) : (b[x] ?? ''))), ...MONEY_HEADS.map(([k]) => (moneyOf(b, k) === null ? 'No terms' : csv$(moneyOf(b, k))))]),
+      ...data.bookings.map((/** @type {any} */ b) => [b.reference, b.customer_name, b.customer_email ?? '', b.yacht, b.tour_type, ...shownCols.map((x) => (x.endsWith('_cents') ? csv$(b[x]) : (b[x] ?? ''))), ...MONEY_HEADS.map(([k]) => (b[k] === null ? 'No terms' : csv$(b[k])))]),
     ])
   return (
     <Section title="Cancellations & refunds" sub="Counted on the day each booking was cancelled, newest first — what was paid, what the terms keep and owe back, and what is still owed" onExport={exportIt} bodyClassName="p-0">
@@ -330,7 +324,7 @@ function Cancellations({ data, tz, query, columns, selected, onColumns, pager })
             {[
               ['Paid', total('paid_cents')],
               ['Refunded', total('refunded_cents')],
-              ['Still owed', total('refund_owed_cents')],
+              ['Still owed', total('refund_outstanding_cents')],
               ['Kept', total('retained_cents')],
             ].map(([k, v]) => (
               <div key={String(k)} className="rounded-2xl bg-[#f4f7fc] px-3.5 py-3">
@@ -371,9 +365,9 @@ function Cancellations({ data, tz, query, columns, selected, onColumns, pager })
             {data.bookings.map((/** @type {any} */ b) => (
               <tr key={b.booking_id}>
                 <Td>
-                  <Link to={`/bookings/${encodeURIComponent(b.reference)}`} className="font-medium whitespace-nowrap text-accent hover:underline">
+                  <BookingLink bookingId={b.reference} className="font-medium whitespace-nowrap text-accent hover:underline">
                     {b.reference}
-                  </Link>
+                  </BookingLink>
                   <CellSub>{b.customer_name}</CellSub>
                 </Td>
                 <Td>
@@ -386,7 +380,7 @@ function Cancellations({ data, tz, query, columns, selected, onColumns, pager })
                   </Td>
                 ))}
                 {MONEY_HEADS.map(([k]) => (
-                  <Td key={k} align="right" className={k === 'refund_owed_cents' ? 'font-semibold whitespace-nowrap tabular-nums' : 'whitespace-nowrap tabular-nums'}>
+                  <Td key={k} align="right" className={k === 'refund_outstanding_cents' ? 'font-semibold whitespace-nowrap tabular-nums' : 'whitespace-nowrap tabular-nums'}>
                     {cell(b, k)}
                   </Td>
                 ))}
@@ -513,9 +507,9 @@ function Occupancy({ from, to, assumed }) {
           <ul className="mt-4 divide-y divide-line text-[13px]">
             {conv.quotes.slice(0, 6).map(({ booking: b, state: s }) => (
               <li key={b.id} className="flex items-center justify-between gap-3 py-2.5">
-                <Link to={`/bookings/${encodeURIComponent(b.id)}`} className="font-medium text-accent hover:underline">
+                <BookingLink bookingId={b.id} className="font-medium text-accent hover:underline">
                   {b.id}
-                </Link>
+                </BookingLink>
                 <StatusBadge status={s === 'open' ? QUOTE_STATE[/** @type {keyof typeof QUOTE_STATE} */ (b.quote?.state ?? 'sent')] ?? words.open : words[s]} />
                 <span className="tabular-nums">{$(b.price.total.amount_cents)}</span>
               </li>

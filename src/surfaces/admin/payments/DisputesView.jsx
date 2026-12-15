@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Panel } from '../../../ui/Panel'
 import { Button } from '../../../ui/Button'
 import { EmptyState } from '../../../ui/EmptyState'
@@ -9,6 +8,7 @@ import { DISPUTE_FEE_CENTS, DISPUTE_REASONS, DISPUTE_STATES, disputeRows, eviden
 import { formatMoney, money } from '../../../domain/money'
 import { formatCalendarDate, formatDateTime } from '../../../domain/time'
 import { DisputeOutcomeDialog, DisputeResponseDialog } from './PaymentDialogs'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * Disputes (Screen 23): chargebacks with their deadlines, the evidence each
@@ -51,9 +51,9 @@ export function DisputesView({ state }) {
                 </p>
                 <p className="mt-1 text-[13px] text-muted">
                   {d.reference} ·{' '}
-                  <Link to={`/bookings/${d.bookingId}/payments`} className="font-medium text-accent hover:underline">
+                  <BookingLink bookingId={d.bookingId} tab="payments" className="font-medium text-accent hover:underline">
                     {d.bookingId}
-                  </Link>{' '}
+                  </BookingLink>{' '}
                   · {contact?.name} · {DISPUTE_REASONS[/** @type {keyof typeof DISPUTE_REASONS} */ (d.reason)] ?? d.reason} · opened {formatCalendarDate(d.openedOn, 'medium')}
                 </p>
                 <p className="mt-3 max-w-2xl text-sm leading-relaxed">“{d.claim}”</p>

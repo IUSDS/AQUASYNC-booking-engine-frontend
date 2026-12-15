@@ -89,7 +89,7 @@ const KINDS = {
     noun: 'fleet',
     /** @param {any} r */
     fromApi: (r) => ({
-      id: r.id, name: r.name, code: r.code ?? null, regionId: r.region_id ?? null, otherRegionIds: otherIds(r.region_id, r.region_ids),
+      id: r.id, name: r.name, code: null, regionId: r.region_id ?? null, otherRegionIds: otherIds(r.region_id, r.region_ids),
       homeMarinaId: r.home_marina_id ?? null, operatingSeasonId: r.operating_season_id ?? null, archivedAt: apiInstant(r.archived_at) ?? null, ...kept(r),
     }),
     /** @param {any} x */
@@ -98,7 +98,7 @@ const KINDS = {
       homeMarinaId: x.homeMarinaId || null,
     }),
     /** @param {any} x */
-    toApi: (x) => ({ name: x.name, code: x.code, region_id: x.regionId, region_ids: fullSet(x.regionId, x.otherRegionIds), home_marina_id: x.homeMarinaId }),
+    toApi: (x) => ({ name: x.name, region_id: x.regionId, region_ids: fullSet(x.regionId, x.otherRegionIds), home_marina_id: x.homeMarinaId }),
     check: checkFleet,
   },
   category: {
@@ -108,13 +108,12 @@ const KINDS = {
     noun: 'category',
     /** @param {any} r */
     fromApi: (r) => ({
-      id: r.id, name: r.name, slug: r.slug ?? null, hullType: r.hull_type ?? null, propulsion: r.propulsion ?? null,
-      displayOrder: r.display_order ?? 0, icon: r.icon ?? null, archivedAt: apiInstant(r.archived_at) ?? null, ...kept(r),
+      id: r.id, name: r.name, slug: null, hullType: null, propulsion: null, displayOrder: 0, icon: null, archivedAt: apiInstant(r.archived_at) ?? null, ...kept(r),
     }),
     /** @param {any} x */
     clean: (x) => ({ name: x.name.trim(), slug: text(x.slug), hullType: x.hullType || null, propulsion: x.propulsion || null, displayOrder: x.displayOrder, icon: text(x.icon) }),
     /** @param {any} x */
-    toApi: (x) => ({ name: x.name, slug: x.slug, hull_type: x.hullType, propulsion: x.propulsion, display_order: x.displayOrder, icon: x.icon }),
+    toApi: (x) => ({ name: x.name }),
     check: checkCategory,
   },
   amenity: {
@@ -124,13 +123,13 @@ const KINDS = {
     noun: 'amenity',
     /** @param {any} r */
     fromApi: (r) => ({
-      id: r.id, name: r.name, group: r.amenity_group ?? null, icon: r.icon ?? null, filterable: r.is_filterable ?? true,
+      id: r.id, name: r.name, group: null, icon: null, filterable: r.is_filterable ?? true,
       archivedAt: apiInstant(r.archived_at) ?? null, ...kept(r),
     }),
     /** @param {any} x */
     clean: (x) => ({ name: x.name.trim(), group: x.group || null, icon: text(x.icon), filterable: Boolean(x.filterable) }),
     /** @param {any} x */
-    toApi: (x) => ({ name: x.name, amenity_group: x.group, icon: x.icon, is_filterable: x.filterable }),
+    toApi: (x) => ({ name: x.name, is_filterable: x.filterable }),
     check: checkAmenity,
   },
   pickup: {

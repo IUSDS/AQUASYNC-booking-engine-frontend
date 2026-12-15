@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Modal } from '../../../../ui/Modal'
 import { Button } from '../../../../ui/Button'
+import { Icon } from '../../../../ui/Icon'
 import { Field, Input, Textarea } from '../../../../ui/Field'
 import { Notice } from '../../../../ui/Notice'
 import { ReasonDialog } from '../../../../ui/ReasonDialog'
@@ -12,6 +13,9 @@ import { StatusBadge } from '../../../../components/StatusBadge'
 import { CapacityIndicator } from '../../../../components/CapacityIndicator'
 import { HoldCountdown } from '../../../../components/HoldCountdown'
 import { AuditTimeline } from '../../../../components/AuditTimeline'
+import { BookingLink } from '../../../../components/BookingLink'
+import { MaintenanceDialogs } from '../../fleet/maintenance/MaintenanceDialogs'
+import { blockHere, newBlocks } from '../blocking'
 import { isLive } from '../../../../domain/bookings'
 import { checkSlotDraft, slotView } from '../../../../domain/calendar'
 import { MODES, priceLabel } from '../../../../domain/experiences'
@@ -67,18 +71,21 @@ const NOTICE_TONE = {
  * checking out right now, then what can be changed. The time of a departure
  * with guests on it is fixed — they are moved by rebooking, never by editing
  * the slot under them. Closing stops sales and touches nobody; cancelling
- * turns every booking into a re-accommodation task.
+ * turns every booking into a re-accommodation task. The yacht can be blocked
+ * for the day from here too — maintenance or a blackout — or the block on it
+ * changed or lifted. A booking on it opens over the editor.
  *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
  *   slotId: string,
  *   perms: import('../permissions').CalendarPermissions,
+ *   canBlock?: boolean,
  *   templateNames: Map<string, string>,
  *   onClose: () => void,
  *   onDone: (message: string) => void,
  * }} props
  */
-export function SlotDialog({ state, slotId, perms, templateNames, onClose, onDone }) {
+export function SlotDialog({ state, slotId, perms, canBlock = false, templateNames, onClose, onDone }) {
   const slot = state.slots.find((x) => x.id === slotId)
   if (!slot) {
     return (
@@ -87,7 +94,7 @@ export function SlotDialog({ state, slotId, perms, templateNames, onClose, onDon
       </Modal>
     )
   }
-  return <SlotEditor key={slot.id} state={state} slot={slot} perms={perms} templateNames={templateNames} onClose={onClose} onDone={onDone} />
+  return <SlotEditor key={slot.id} state={state} slot={slot} perms={perms} canBlock={canBlock} templateNames={templateNames} onClose={onClose} onDone={onDone} />
 }
 
 /**
@@ -95,12 +102,13 @@ export function SlotDialog({ state, slotId, perms, templateNames, onClose, onDon
  *   state: import('../../../../api/store').WorkspaceState,
  *   slot: import('../../../../api/store').WorkspaceState['slots'][number],
  *   perms: import('../permissions').CalendarPermissions,
+ *   canBlock: boolean,
  *   templateNames: Map<string, string>,
  *   onClose: () => void,
  *   onDone: (message: string) => void,
  * }} props
  */
-function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
+function SlotEditor({ state, slot, perms, canBlock, templateNames, onClose, onDone }) {
   const v = slotView(state, slot)
   const tz = slot.timezone
   // The version the editor opened. Another person's save moves `slot.updatedAt`
@@ -112,6 +120,7 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
   const [error, setError] = useState(/** @type {string | null} */ (null))
   const [busy, setBusy] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [fleet, setFleet] = useState(/** @type {import('../../fleet/maintenance/MaintenanceDialogs').FleetDialog} */ (null))
   // Connected, a departure keeps no note or history, and can't be moved.
   const kept = canStore('slotHistory')
   const set = (/** @type {Partial<typeof form>} */ patch) => {
@@ -121,6 +130,10 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
 
   const past = slot.starts_at <= state.workspace.now
   const live = v.bookings.filter((b) => isLive(b.booking))
+  // Blocking the hull for the day: what blocks it now, or the ways to block it.
+  const block = canBlock ? blockHere(state, slot.yachtId, v.date) : null
+  const blocks = canBlock && !block && v.date >= state.workspace.today && v.yacht?.status === 'active' ? newBlocks(v.yacht, v.date) : []
+  const onIt = live.length || v.apiBookings.length
   const editable = perms.schedule && slot.status !== 'cancelled' && !past && Boolean(v.offering)
   const movable = editable && slot.source !== 'template' && !live.length && !v.holds.length && !CONNECTED
   // Made by mistake and never touched: nothing booked or held on it, ever — what was sold keeps its record, so that one is closed instead.
@@ -325,7 +338,10 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
                 {v.apiBookings.map((b) => (
                   <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-white px-3.5 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_#e1e7ef]">
                     <span>
-                      <span className="font-semibold text-ink">{b.reference}</span> · {b.customer || 'Guest'} · {b.guests} guest{b.guests === 1 ? '' : 's'}
+                      <BookingLink bookingId={b.reference} className="font-semibold text-accent hover:underline">
+                        {b.reference}
+                      </BookingLink>{' '}
+                      · {b.customer || 'Guest'} · {b.guests} guest{b.guests === 1 ? '' : 's'}
                     </span>
                     <StatusBadge status={b.status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} />
                   </li>
@@ -336,9 +352,9 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
                 {v.bookings.map((b) => (
                   <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-white px-3.5 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_#e1e7ef]">
                     <span>
-                      <Link to={`/bookings/${b.id}`} onClick={onClose} className="font-semibold text-accent hover:underline">
+                      <BookingLink bookingId={b.id} className="font-semibold text-accent hover:underline">
                         {b.id}
-                      </Link>{' '}
+                      </BookingLink>{' '}
                       · {b.customer?.name} · {b.guests} guests
                     </span>
                     <span className="flex flex-wrap gap-1.5">
@@ -353,6 +369,35 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
               <p className="text-[13px] text-muted">Nobody yet.</p>
             )}
           </section>
+
+          {(block || blocks.length > 0) && (
+            <section aria-label="Block this day" className="grid gap-3 rounded-2xl border border-line bg-[#fbfcfe] px-4 py-3.5">
+              {block ? (
+                <div>
+                  <h3 className="text-[13px] font-semibold text-ink-soft">
+                    {block.type === 'maintenance' ? 'Blocked for maintenance' : 'Blacked out'} · {block.title}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted">{block.detail}</p>
+                </div>
+              ) : (
+                <div>
+                  <h3 className="text-[13px] font-semibold text-ink-soft">Take {v.yacht?.name} out of service this day</h3>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    Blocks the whole day, local time, for as long as you choose.{' '}
+                    {onIt ? `${onIt === 1 ? 'The booking on it is' : `The ${onIt} bookings on it are`} flagged for re-accommodation — never cancelled.` : 'Nothing is booked on it.'}
+                  </p>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {(block ? block.actions : blocks).map((a) => (
+                  <Button key={a.key} size="small" variant={a.danger ? 'danger' : 'default'} onClick={() => setFleet(a.dialog)}>
+                    <Icon name={a.icon} size={14} />
+                    {block ? a.label : a.key === 'maintenance' ? 'Block for maintenance' : 'Add a blackout'}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {editable && v.offering && (
             <section aria-label="Change this departure" className="grid gap-4 border-t border-line pt-5">
@@ -429,6 +474,15 @@ function SlotEditor({ state, slot, perms, templateNames, onClose, onDone }) {
         </div>
       </Modal>
 
+      <MaintenanceDialogs
+        state={state}
+        dialog={fleet}
+        onClose={() => setFleet(null)}
+        onDone={(message) => {
+          setFleet(null)
+          onDone(message)
+        }}
+      />
       {confirm?.kind === 'close' && (
         <ReasonDialog
           title="Close this departure to sales?"

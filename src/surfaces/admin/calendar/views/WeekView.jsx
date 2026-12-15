@@ -13,7 +13,9 @@ import { cx } from '../../../../lib/cx'
 /**
  * The week (PRD §11.3 Screen 10): a row per yacht, a column per day — "what
  * is this hull doing this week?" at a glance, with every departure's state in
- * words. A day a hull can't sail is striped, with the reason on it.
+ * words. A day a hull can't sail is striped, with the reason on it. "Add" in
+ * a day lists what can be done with it — a departure, a booking, a block —
+ * and a blocked day's reason opens what can be done about the block.
  *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
@@ -21,13 +23,14 @@ import { cx } from '../../../../lib/cx'
  *   date: string,
  *   experienceId: string,
  *   canSchedule: boolean,
+ *   canBlock: boolean,
  *   dayHref: (date: string) => string,
  *   onOpenSlot: (slotId: string) => void,
- *   onCreate: (at: { yachtId: string, date: string }) => void,
+ *   onHere: (at: { yachtId: string, date: string }) => void,
  *   onDate: (date: string) => void,
  * }} props
  */
-export function WeekView({ state, yachts, date, experienceId, canSchedule, dayHref, onOpenSlot, onCreate, onDate }) {
+export function WeekView({ state, yachts, date, experienceId, canSchedule, canBlock, dayHref, onOpenSlot, onHere, onDate }) {
   const today = state.workspace.today
   const monday = startOfWeek(date)
   const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i))
@@ -103,11 +106,21 @@ export function WeekView({ state, yachts, date, experienceId, canSchedule, dayHr
                       key={day.date}
                       className={cx('group relative border-l border-line-soft/60 px-2 py-2 align-top', blocked && 'blocked-hatch', day.date === today && !blocked && 'bg-accent-wash/30')}
                     >
-                      {blocked && (
-                        <p className="mb-1.5 rounded-lg bg-white/85 px-2 py-1 text-[10px] leading-snug font-medium text-status-warning-fg">
-                          {day.block ? day.block.label : day.outOfService}
-                        </p>
-                      )}
+                      {blocked &&
+                        (day.block && canBlock ? (
+                          <button
+                            type="button"
+                            onClick={() => onHere({ yachtId: yacht.id, date: day.date })}
+                            aria-label={`${day.block.label} on ${yacht.name}, ${formatCalendarDate(day.date, 'weekday')} — change or lift it`}
+                            className="mb-1.5 block w-full rounded-lg bg-white/85 px-2 py-1 text-left text-[10px] leading-snug font-medium text-status-warning-fg transition-colors hover:bg-white hover:underline"
+                          >
+                            {day.block.label}
+                          </button>
+                        ) : (
+                          <p className="mb-1.5 rounded-lg bg-white/85 px-2 py-1 text-[10px] leading-snug font-medium text-status-warning-fg">
+                            {day.block ? day.block.label : day.outOfService}
+                          </p>
+                        ))}
                       <div className="grid gap-1.5">
                         {day.items
                           .slice()
@@ -116,11 +129,11 @@ export function WeekView({ state, yachts, date, experienceId, canSchedule, dayHr
                             <SlotChip key={item.key} item={item} onOpenSlot={onOpenSlot} />
                           ))}
                       </div>
-                      {canSchedule && !blocked && (
+                      {(canSchedule || canBlock) && !blocked && (
                         <button
                           type="button"
-                          onClick={() => onCreate({ yachtId: yacht.id, date: day.date })}
-                          aria-label={`Add a departure on ${yacht.name}, ${formatCalendarDate(day.date, 'weekday')}`}
+                          onClick={() => onHere({ yachtId: yacht.id, date: day.date })}
+                          aria-label={`Add a departure or block time on ${yacht.name}, ${formatCalendarDate(day.date, 'weekday')}`}
                           className={cx(
                             'mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-transparent py-1.5 text-[11px] font-medium text-accent transition-colors hover:border-accent/40 hover:bg-white/70 focus-visible:border-accent/40',
                             day.items.length ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100' : 'text-faint hover:text-accent',

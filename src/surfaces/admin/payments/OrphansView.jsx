@@ -13,6 +13,7 @@ import { orphanView } from '../../../domain/payments'
 import { formatMoney } from '../../../domain/money'
 import { formatDateTime } from '../../../domain/time'
 import { ResolveOrphanDialog } from './PaymentDialogs'
+import { BookingLink } from '../../../components/BookingLink'
 
 /**
  * Orphaned payments (Screen 23, SDD §6.10): money the gateway captured for a
@@ -122,9 +123,9 @@ export function OrphansView({ state }) {
                   <Td>{v.orphan.contact.name}</Td>
                   <Td>
                     {v.orphan.status === 'completed' ? (
-                      <Link to={`/bookings/${v.orphan.bookingId}`} className="font-medium text-accent hover:underline">
+                      <BookingLink bookingId={v.orphan.bookingId} className="font-medium text-accent hover:underline">
                         Booked as {v.orphan.bookingId}
-                      </Link>
+                      </BookingLink>
                     ) : (
                       'Refunded in full'
                     )}

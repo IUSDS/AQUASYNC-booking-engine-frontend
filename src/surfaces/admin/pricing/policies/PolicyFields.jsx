@@ -56,13 +56,19 @@ export function CancellationFields({ draft: d, set }) {
             <span className="w-[84px] shrink-0">
               <Input type="number" inputMode="numeric" min={1} value={s.amount} onChange={(e) => setStep(i, { amount: e.target.value })} aria-label={`Step ${i + 1} notice`} />
             </span>
-            <span className="w-[160px] shrink-0">
-              <Select value={s.unit} onChange={(e) => setStep(i, { unit: e.target.value })} aria-label={`Step ${i + 1} unit`}>
-                <option value="days">days before</option>
-                <option value="hours">hours before</option>
-              </Select>
-            </span>
-            <span>departure, refund</span>
+            {canStore('cancellationHours') || s.unit === 'hours' ? (
+              <>
+                <span className="w-[160px] shrink-0">
+                  <Select value={s.unit} onChange={(e) => setStep(i, { unit: e.target.value })} aria-label={`Step ${i + 1} unit`}>
+                    <option value="days">days before</option>
+                    <option value="hours">hours before</option>
+                  </Select>
+                </span>
+                <span>departure, refund</span>
+              </>
+            ) : (
+              <span>days before departure, refund</span>
+            )}
             <span className="w-[84px] shrink-0">
               <Input type="number" inputMode="numeric" min={0} max={100} value={s.refund} onChange={(e) => setStep(i, { refund: e.target.value })} aria-label={`Step ${i + 1} refund percent`} />
             </span>

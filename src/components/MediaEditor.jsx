@@ -6,6 +6,8 @@ import { YachtPhoto } from './YachtPhoto'
 import { MEDIA_LIBRARY } from '../mocks/media'
 import { PHOTO_CATEGORIES } from '../domain/yachts'
 import { newId } from '../api/store'
+import { canStore } from '../api/source'
+import { PHOTO_MAX_MB } from '../api/gallery'
 import { cx } from '../lib/cx'
 
 /**
@@ -26,7 +28,9 @@ import { cx } from '../lib/cx'
  * single media table with one owner (§4.4).
  *
  * Order can be changed by dragging a photo or with its arrow buttons, so it
- * works from a keyboard too.
+ * works from a keyboard too. Connected, order is all there is to change: the
+ * booking service keeps no caption, alt text or hero, and leads with the
+ * first photo.
  *
  * With `uploads`, photos from disk are kept to upload when the owner saves —
  * the booking service holds them, in the formats it takes. Without, they're
@@ -50,10 +54,11 @@ export function MediaEditor({ ownerId, ownerName, photos: draft, onChange: setDr
   const inputId = useId()
   const [dragging, setDragging] = useState(/** @type {number | null} */ (null))
   const [dropActive, setDropActive] = useState(false)
+  const details = canStore('photoDetails')
 
-  /** Keep exactly one hero whenever there is at least one photo. @param {Photo[]} list */
+  /** Keep exactly one hero whenever there is at least one photo — the first, where it can't be chosen. @param {Photo[]} list */
   const commit = (list) => {
-    if (list.length && !list.some((p) => p.hero)) list = list.map((p, i) => ({ ...p, hero: i === 0 }))
+    if (!details || (list.length && !list.some((p) => p.hero))) list = list.map((p, i) => ({ ...p, hero: i === 0 }))
     setDraft(list)
   }
   const update = (/** @type {number} */ i, /** @type {Partial<Photo>} */ patch) =>
@@ -129,7 +134,7 @@ export function MediaEditor({ ownerId, ownerName, photos: draft, onChange: setDr
           >
             <Icon name="upload" size={24} className="text-accent" />
             <span className="text-sm font-medium text-ink">Drop photos here, or browse</span>
-            <span className="text-xs text-muted">{uploads ? 'JPEG, PNG or WebP, up to 10 MB · landscape works best' : 'JPEG, PNG, WebP or AVIF · landscape works best'}</span>
+            <span className="text-xs text-muted">{uploads ? `JPEG, PNG or WebP, up to ${PHOTO_MAX_MB} MB · landscape works best` : 'JPEG, PNG, WebP or AVIF · landscape works best'}</span>
             <input
               id={inputId}
               type="file"
@@ -186,7 +191,7 @@ export function MediaEditor({ ownerId, ownerName, photos: draft, onChange: setDr
 
       {draft.length === 0 ? (
         <p className="rounded-2xl bg-white/60 px-5 py-8 text-center text-sm text-muted">
-          {emptyText ?? 'No photos yet. The first one you add becomes the hero — the image on the cards and the booking site.'}
+          {(details ? emptyText : null) ?? (details ? 'No photos yet. The first one you add becomes the hero — the image on the cards and the booking site.' : 'No photos yet. The first one leads — it’s the cover on the booking site.')}
         </p>
       ) : (
         <ol className="grid grid-cols-3 gap-4 max-[1250px]:grid-cols-2 max-[700px]:grid-cols-1" aria-label="Photos in display order">
@@ -211,11 +216,11 @@ export function MediaEditor({ ownerId, ownerName, photos: draft, onChange: setDr
                 dragging === i && 'opacity-50',
               )}
             >
-              <div className="relative aspect-[3/2] bg-[#dfe8f4]">
+              <div className="relative aspect-[3/2] overflow-hidden bg-[#dfe8f4]">
                 <YachtPhoto photo={p} sizes="(max-width: 700px) 100vw, 360px" alt={p.alt || `Photo ${i + 1}`} />
                 <span className="absolute top-2.5 left-2.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium tabular-nums text-ink-soft">
                   {i + 1}
-                  {p.hero && ' · Hero'}
+                  {p.hero && (details ? ' · Hero' : ' · Cover')}
                 </span>
                 {canEdit && (
                   <div className="absolute top-2 right-2 flex gap-1">
@@ -228,35 +233,37 @@ export function MediaEditor({ ownerId, ownerName, photos: draft, onChange: setDr
                 )}
               </div>
 
-              <div className="grid gap-3 p-4">
-                <label className="flex items-center gap-2 text-[13px] font-medium text-ink-soft">
-                  <input
-                    type="radio"
-                    name={`${ownerId}-hero`}
-                    checked={p.hero}
-                    onChange={() => setHero(i)}
-                    className="size-4 accent-accent"
-                  />
-                  Hero photo
-                </label>
-                <div className="grid gap-3">
-                  {categories && (
-                    <Field label="Category">
-                      <Select value={p.category} onChange={(e) => update(i, { category: e.target.value })}>
-                        {PHOTO_CATEGORIES.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </Select>
+              {details && (
+                <div className="grid gap-3 p-4">
+                  <label className="flex items-center gap-2 text-[13px] font-medium text-ink-soft">
+                    <input
+                      type="radio"
+                      name={`${ownerId}-hero`}
+                      checked={p.hero}
+                      onChange={() => setHero(i)}
+                      className="size-4 accent-accent"
+                    />
+                    Hero photo
+                  </label>
+                  <div className="grid gap-3">
+                    {categories && (
+                      <Field label="Category">
+                        <Select value={p.category} onChange={(e) => update(i, { category: e.target.value })}>
+                          {PHOTO_CATEGORIES.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </Select>
+                      </Field>
+                    )}
+                    <Field label="Caption">
+                      <Input value={p.caption} onChange={(e) => update(i, { caption: e.target.value })} />
                     </Field>
-                  )}
-                  <Field label="Caption">
-                    <Input value={p.caption} onChange={(e) => update(i, { caption: e.target.value })} />
+                  </div>
+                  <Field label="Alt text" required hint={p.alt.trim() ? undefined : 'What a screen reader says instead of the photo.'}>
+                    <Input value={p.alt} onChange={(e) => update(i, { alt: e.target.value })} placeholder="e.g. Catamaran at anchor off Lido Key" />
                   </Field>
                 </div>
-                <Field label="Alt text" required hint={p.alt.trim() ? undefined : 'What a screen reader says instead of the photo.'}>
-                  <Input value={p.alt} onChange={(e) => update(i, { alt: e.target.value })} placeholder="e.g. Catamaran at anchor off Lido Key" />
-                </Field>
-              </div>
+              )}
             </li>
           ))}
         </ol>

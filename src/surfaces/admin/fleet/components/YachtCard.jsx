@@ -3,7 +3,7 @@ import { StatusBadge } from '../../../../components/StatusBadge'
 import { YachtPhoto } from '../../../../components/YachtPhoto'
 import { Icon } from '../../../../ui/Icon'
 import { YACHT_STATUS } from '../../../../domain/status'
-import { MAINTENANCE_KINDS, windowLabel } from '../../../../domain/yachts'
+import { maintenanceLabel, windowLabel } from '../../../../domain/yachts'
 import { daysBetween, formatCalendarDate, relativeDay } from '../../../../domain/time'
 import { cx } from '../../../../lib/cx'
 
@@ -31,7 +31,7 @@ export function YachtCard({ card, today }) {
 
   if (card.blockedToday?.type === 'maintenance') {
     const w = card.blockedToday.record
-    signals.push({ key: 'blocked', icon: 'wrench', tone: 'warning', text: `${MAINTENANCE_KINDS[w.kind]} until ${formatCalendarDate(w.to, 'short')}` })
+    signals.push({ key: 'blocked', icon: 'wrench', tone: 'warning', text: `${maintenanceLabel(w)} until ${formatCalendarDate(w.to, 'short')}` })
   } else if (card.blockedToday?.type === 'blackout') {
     signals.push({ key: 'blocked', icon: 'calendar', tone: 'warning', text: `${card.blockedToday.record.name} — no sailing today` })
   }
@@ -42,7 +42,7 @@ export function YachtCard({ card, today }) {
     signals.push({ key: w.kind, icon: 'warning', tone: w.tone, text: w.text })
   }
   if (card.nextWindow && card.nextWindow !== card.blockedToday?.record) {
-    signals.push({ key: 'window', icon: 'wrench', tone: 'neutral', text: `${MAINTENANCE_KINDS[card.nextWindow.kind]} ${windowLabel(card.nextWindow)}` })
+    signals.push({ key: 'window', icon: 'wrench', tone: 'neutral', text: `${maintenanceLabel(card.nextWindow)} ${windowLabel(card.nextWindow)}` })
   }
   if (card.nextDeparture && yacht.status === 'active') {
     const d = card.nextDeparture

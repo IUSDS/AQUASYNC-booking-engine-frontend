@@ -1,5 +1,6 @@
-import { Link, useNavigate } from 'react-router-dom'
 import { StatusBadge } from './StatusBadge'
+import { BookingLink } from './BookingLink'
+import { useBookingQuickView } from '../hooks/useBookingQuickView'
 import { YachtThumb } from './YachtThumb'
 import { formatMoney } from '../domain/money'
 import { relativeDay } from '../domain/time'
@@ -13,10 +14,12 @@ import { CellSub, SortTh, Table, Td, Th } from '../ui/Table'
  * booking views from `domain/bookings`, which already carry every derived fact
  * (payment state, readiness, zone), so the table only lays them out.
  *
- * Each row's reference is a real link rather than a `role="button"` row, so
- * keyboard and screen-reader users get the same navigation as a mouse click
- * and the booking can be opened in a new tab. Sorting is optional: pass `sort`
- * and `onSort` to make the headers sortable.
+ * A row opens its booking over the page (the quick view), so the list, its
+ * filters and its scroll stay where they were; the quick view links on to the
+ * booking's own page. Each row's reference is a real link rather than a
+ * `role="button"` row, so keyboard and screen-reader users get the same as a
+ * mouse click, and Ctrl/⌘-click still opens the whole page in a new tab.
+ * Sorting is optional: pass `sort` and `onSort` to make the headers sortable.
  *
  * @param {{
  *   rows: import('../domain/bookings').BookingView[],
@@ -28,7 +31,7 @@ import { CellSub, SortTh, Table, Td, Th } from '../ui/Table'
  * }} props
  */
 export function BookingsTable({ rows, today, label = 'Bookings', sort, onSort, empty }) {
-  const navigate = useNavigate()
+  const quick = useBookingQuickView()
   const sortable = Boolean(sort && onSort)
 
   /** @param {string} text @param {string} key @param {'left'|'right'} [align] */
@@ -59,17 +62,13 @@ export function BookingsTable({ rows, today, label = 'Bookings', sort, onSort, e
           {rows.map((row) => (
             <tr
               key={row.id}
-              onClick={() => navigate(`/bookings/${row.id}`)}
+              onClick={() => quick.open(row.id)}
               className="cursor-pointer transition-colors hover:bg-row-hover"
             >
               <Td>
-                <Link
-                  to={`/bookings/${row.id}`}
-                  onClick={(event) => event.stopPropagation()}
-                  className="font-medium text-accent hover:underline"
-                >
+                <BookingLink bookingId={row.id} onClick={(event) => event.stopPropagation()} className="font-medium text-accent hover:underline">
                   {row.id}
-                </Link>
+                </BookingLink>
                 <CellSub>{row.customer?.name}</CellSub>
               </Td>
               <Td>
@@ -102,14 +101,14 @@ export function BookingsTable({ rows, today, label = 'Bookings', sort, onSort, e
                 </div>
               </Td>
               <Td align="right">
-                <Link
-                  to={`/bookings/${row.id}`}
+                <BookingLink
+                  bookingId={row.id}
                   onClick={(event) => event.stopPropagation()}
                   aria-label={`Open ${row.id}`}
                   className="inline-flex rounded-btn border border-[#d8e1ee] bg-white/75 px-4 py-2 text-[13px] font-medium text-ink transition-colors hover:bg-accent-wash"
                 >
                   Open
-                </Link>
+                </BookingLink>
               </Td>
             </tr>
           ))}
