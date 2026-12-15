@@ -9,7 +9,9 @@ import { isOpenPage, isSampleDeployment, refusal } from './server/gate.js'
 export const config = {
   runtime: 'nodejs',
   // Every page. Not the API, and not files: they hold no records, and guests' pages load them too.
-  matcher: ['/((?!api/|v2/|health|assets/|fonts/|media/|embed.js|favicon.svg|crew-sw.js|crew.webmanifest).*)'],
+  // Not the charter storefront either: /ius/charter-storefront/ is a public website, served from its own
+  // Vercel project through the rewrites in vercel.json.
+  matcher: ['/((?!api/|v2/|health|assets/|fonts/|media/|embed.js|favicon.svg|crew-sw.js|crew.webmanifest|ius/charter-storefront).*)'],
 }
 
 /** Carry on to the page. The one thing this needs of `@vercel/functions`, which brings sixteen packages with it. */

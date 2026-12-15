@@ -11,7 +11,9 @@
     { "source": "/v2/(.*)", "destination": "/api/backend" },
     { "source": "/health", "destination": "/api/backend" },
     { "source": "/health/ready", "destination": "/api/backend" },
-    { "source": "/((?!api/|assets/|fonts/|media/).*)", "destination": "/index.html" }
+    { "source": "/ius/charter-storefront", "destination": "https://aquasync-charter-storefront.vercel.app/ius/charter-storefront" },
+    { "source": "/ius/charter-storefront/:path*", "destination": "https://aquasync-charter-storefront.vercel.app/ius/charter-storefront/:path*" },
+    { "source": "/((?!api/|assets/|fonts/|media/|ius/charter-storefront).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
