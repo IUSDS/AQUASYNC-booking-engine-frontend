@@ -25,7 +25,7 @@ import { isOpenApi, refusal } from './gate.js'
  */
 const FORWARDED = [
   'accept', 'accept-encoding', 'accept-language', 'content-type', 'if-none-match', 'user-agent',
-  'idempotency-key', 'x-actor-id', 'x-crew-member-id', 'x-cart-token', 'x-order-token',
+  'idempotency-key', 'x-actor-id', 'x-crew-member-id', 'x-cart-token', 'x-order-token', 'x-proposal-token',
 ]
 
 /** Response headers that describe the hop from the API to here, not the answer. */

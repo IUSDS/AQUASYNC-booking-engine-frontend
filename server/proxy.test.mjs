@@ -82,6 +82,14 @@ test('guests reach the widget and signing without a password, and without the ke
   assert.equal(seen[0].headers['x-cart-token'], 'c')
 })
 
+test('a client’s proposal opens without a password, with its token', async () => {
+  assert.equal((await call('/v2/public/proposals/me', { headers: { 'x-proposal-token': 'prp_1' } })).status, 200)
+  assert.equal(seen[0].headers['x-proposal-token'], 'prp_1')
+  assert.equal(seen[0].headers['x-admin-key'], undefined)
+  assert.equal(isOpenPage('/proposal'), true)
+  for (const path of ['/proposals', '/sales', '/sales/1/proposals/2']) assert.equal(isOpenPage(path), false, path)
+})
+
 test('a path can’t pass an office call off as a guest’s', async () => {
   for (const path of ['/v2/public/../admin/yachts', '/v2/public/%2e%2e/admin/yachts', '/v2/publicity', '/v2/signing', '/health/../v2/admin/yachts']) {
     const res = await call(path)

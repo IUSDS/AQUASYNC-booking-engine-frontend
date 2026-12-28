@@ -23,8 +23,8 @@ const DEFAULT_USER = 'staff'
 /** The API paths the Booking Engine itself leaves open to guests. @param {string} pathname */
 export const isOpenApi = (pathname) => pathname.startsWith('/v2/public/') || pathname.startsWith('/v2/sign/') || pathname === '/health' || pathname === '/health/ready'
 
-/** The pages guests open: the booking widget, on its own or framed on an operator's site. @param {string} pathname */
-export const isOpenPage = (pathname) => pathname === '/book' || pathname.startsWith('/book/')
+/** The pages guests open: the booking widget, on its own or framed on an operator's site, and a client's proposal. @param {string} pathname */
+export const isOpenPage = (pathname) => pathname === '/book' || pathname.startsWith('/book/') || pathname === '/proposal'
 
 /**
  * A deployment with none of the API's settings — a preview of a branch, say —

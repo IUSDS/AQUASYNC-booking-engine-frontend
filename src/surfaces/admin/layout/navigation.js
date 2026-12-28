@@ -28,6 +28,8 @@ const FINANCE = /** @type {Role[]} */ (['Owner admin', 'Finance'])
 export const NAV_ITEMS = [
   // Dock staff see the day sheet only (PRD §21.4) — no revenue, no wider operation.
   { id: 'dashboard', path: '/', label: 'Overview', shortLabel: 'Dashboard', icon: 'grid', roles: ['Owner admin', 'Ops', 'Finance'] },
+  // Enquiries, the deal pipeline and proposals.
+  { id: 'sales', path: '/sales', label: 'Sales', icon: 'funnel', roles: OPERATIONS },
   { id: 'calendar', path: '/calendar', label: 'Calendar', icon: 'calendar', roles: OPERATIONS },
   { id: 'bookings', path: '/bookings', label: 'Bookings', icon: 'book', roles: OPERATIONS },
   { id: 'daysheet', path: '/day-sheet', label: 'Day sheet', icon: 'check', roles: ALL, module: 'dock' },
@@ -57,13 +59,13 @@ const WORKSPACE_GROUPS = [
   { title: 'Daily operations', ids: ['dashboard', 'bookings', 'calendar', 'daysheet'] },
   { title: 'Fleet & team', ids: ['fleet', 'experiences', 'offerings', 'crew'] },
   { title: 'Online booking', ids: ['items', 'flows', 'embeds'] },
-  { title: 'Guest services', ids: ['customers', 'documents'] },
+  { title: 'Guest services', ids: ['sales', 'customers', 'documents'] },
   { title: 'Finance', ids: ['payments', 'pricing', 'reports'] },
   { title: 'Workspace', ids: ['settings', 'integrations', 'onboarding'] },
 ]
 
 /** The sections that earn a slot in the header capsule. The rest live in "More". */
-const PRIMARY = ['dashboard', 'calendar', 'bookings', 'fleet', 'crew']
+const PRIMARY = ['dashboard', 'sales', 'calendar', 'bookings', 'fleet', 'crew']
 
 /**
  * Pages that are not nav sections but still need a role check. Finance reaches

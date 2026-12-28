@@ -36,6 +36,7 @@ export const LIVE_MODULES = {
   crew: 'Crew',
   crewRules: 'Crew requirements',
   customers: 'Customers',
+  sales: 'Enquiries',
   bookings: 'Bookings',
   quotes: 'Quotes',
   widgets: 'Booking widgets',
@@ -202,6 +203,7 @@ const LOADERS = {
   crew: () => import('./crew').then((m) => m.loadCrew()),
   crewRules: () => import('./crewRules').then((m) => m.loadCrewRules()),
   customers: () => import('./customers').then((m) => m.loadCustomers()),
+  sales: () => import('./sales').then((m) => m.loadEnquiries()),
   bookings: () => import('./bookingRecords').then((m) => m.loadBookings()),
   quotes: () => import('./bookingRecords').then((m) => m.loadQuotes()),
   widgets: () => import('./widgets').then((m) => m.loadWidgets()),
@@ -245,6 +247,7 @@ const SCREENS = [
   ['/bookings', ['bookings', 'quotes', 'customers', 'yachts', 'offerings', 'tourTypes', 'crewRules', 'crew']],
   ['/bookings/new', ['offerings', 'yachts', 'tourTypes', 'customers', 'departures', 'rateCards', 'charges', 'discounts', 'addOns', 'policies', 'crewRules', 'crew']],
   ['/customers', ['customers', 'bookings', 'quotes']],
+  ['/sales', ['sales', 'offerings', 'yachts', 'tourTypes', 'departures']],
   // The service's reports read on their own; occupancy and quote conversion are worked out from these.
   ['/reports', ['yachts', 'bookings', 'maintenance', 'quotes', 'offerings', 'tourTypes']],
 ]

@@ -29,7 +29,7 @@ const TENANT_RECORDS = /** @type {const} */ ([
   'seasons', 'rateCards', 'feeRules', 'taxRules', 'discounts', 'credits',
   'cancellationPolicies', 'depositPolicies', 'weatherPolicies',
   'regions', 'marinas', 'pickups', 'fleets', 'yachtCategories', 'amenityVocabulary', 'yachts',
-  'experiences', 'offerings', 'bookingFlows', 'widgets', 'regionPhotos', 'addons', 'customers', 'crew', 'crewUnavailability', 'resources',
+  'experiences', 'offerings', 'bookingFlows', 'widgets', 'regionPhotos', 'addons', 'customers', 'enquiries', 'crew', 'crewUnavailability', 'resources',
   'maintenance', 'blackouts', 'serviceLog', 'bookings', 'scheduleTemplates', 'slots', 'holds', 'generationRuns',
   'documentTemplates', 'documentLinks', 'apiKeys', 'invoices', 'settingsAudit', 'emailOverrides',
   'webhooks', 'events', 'webhookDeliveries', 'mailbox',

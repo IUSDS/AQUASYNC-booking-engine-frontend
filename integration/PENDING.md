@@ -199,3 +199,12 @@ it. None of these were tried on the real database.
 - Nothing marks a quote converted. The console treats one as booked when a booking names it (`quote_id`).
 - A confirmed booking whose document is voided can't be issued it again.
 - The crew service doesn't message crew about offers.
+
+## Sales (enquiries, deals and proposals)
+
+Connected to `/v2/admin/enquiries` and `/v2/admin/proposals`; the client's page reads `/v2/public/proposals/me`. The backend needs `migrations/sales/01_schema.sql` first: until it has it, Sales says it didn't load and the rest of the console isn't affected.
+
+- **Nothing is emailed or texted to a client.** Finishing a proposal gives staff a link to send themselves.
+- **Owners** are the console's own sample staff, as sign-in is. Connected, a proposal's "From" starts blank for the same reason.
+- **Approving books nothing.** Staff book the chosen yacht from the deal. Contract and deposit are stages staff move by hand, until signing and payments are connected.
+- **Two people editing one draft:** the last save wins.

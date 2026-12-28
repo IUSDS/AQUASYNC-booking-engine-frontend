@@ -16,6 +16,7 @@ const paths = {
     'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 7 M22 21v-3a4 4 0 0 0-3-4',
   money: 'M3 5h18v14H3z M3 9h18 M7 15h3',
   check: 'M5 12l4 4L19 6',
+  funnel: 'M3 4h18l-7 9v7l-4-2v-5z',
   bell: 'M18 8a6 6 0 0 0-12 0v6l-2 3h16l-2-3z M10 21h4',
   arrow: 'M5 12h14 M14 7l5 5-5 5',
   plus: 'M12 5v14 M5 12h14',

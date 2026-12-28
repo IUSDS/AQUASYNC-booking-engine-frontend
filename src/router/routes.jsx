@@ -71,6 +71,9 @@ const CrewMemberPage = lazy(() =>
 )
 const CustomersPage = lazy(() => import('../surfaces/admin/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })))
 const CustomerPage = lazy(() => import('../surfaces/admin/customers/CustomerPage').then((m) => ({ default: m.CustomerPage })))
+const SalesPage = lazy(() => import('../surfaces/admin/sales/SalesPage').then((m) => ({ default: m.SalesPage })))
+const EnquiryPage = lazy(() => import('../surfaces/admin/sales/EnquiryPage').then((m) => ({ default: m.EnquiryPage })))
+const ProposalBuilderPage = lazy(() => import('../surfaces/admin/sales/ProposalBuilderPage').then((m) => ({ default: m.ProposalBuilderPage })))
 const PaymentsPage = lazy(() => import('../surfaces/admin/payments/PaymentsPage').then((m) => ({ default: m.PaymentsPage })))
 const DocumentsPage = lazy(() => import('../surfaces/admin/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
 const DocumentTemplatePage = lazy(() =>
@@ -128,6 +131,9 @@ const JourneyPage = lazy(() => import('../surfaces/widget/journey/JourneyPage').
 // A guest's own order from a widget, by the order's private link.
 const OrderPage = lazy(() => import('../surfaces/widget/journey/OrderPage').then((m) => ({ default: m.OrderPage })))
 
+// A client's proposal, by its private link.
+const ProposalPage = lazy(() => import('../surfaces/proposal/ProposalPage').then((m) => ({ default: m.ProposalPage })))
+
 /** The crew app's shell is a chunk too: a blank page of the right colour meanwhile. */
 const crewFallback = <div className="min-h-svh bg-shell" />
 const portalFallback = <div className="min-h-svh bg-[#f4f7fb]" />
@@ -136,7 +142,7 @@ const loginFallback = <div className="min-h-svh bg-page" />
 const FLOWS_WAIT = 'Booking flows aren’t kept by the booking service yet, so there’s nowhere to save one. Your items are live — they’re your offerings.'
 
 /** Sections with a real page. Everything else in the nav resolves to a placeholder. */
-const BUILT = new Set(['dashboard', 'calendar', 'bookings', 'daysheet', 'fleet', 'experiences', 'offerings', 'items', 'flows', 'embeds', 'pricing', 'crew', 'customers', 'payments', 'documents', 'integrations', 'reports', 'settings', 'onboarding'])
+const BUILT = new Set(['dashboard', 'calendar', 'bookings', 'daysheet', 'fleet', 'experiences', 'offerings', 'items', 'flows', 'embeds', 'pricing', 'crew', 'sales', 'customers', 'payments', 'documents', 'integrations', 'reports', 'settings', 'onboarding'])
 
 export function AppRoutes() {
   return (
@@ -202,6 +208,14 @@ export function AppRoutes() {
         element={
           <Suspense fallback={loginFallback}>
             <OrderPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/proposal"
+        element={
+          <Suspense fallback={portalFallback}>
+            <ProposalPage />
           </Suspense>
         }
       />
@@ -491,6 +505,30 @@ export function AppRoutes() {
           }
         />
 
+        <Route
+          path="sales"
+          element={
+            <RequireAccess page="sales">
+              <SalesPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="sales/:enquiryId"
+          element={
+            <RequireAccess page="sales">
+              <EnquiryPage />
+            </RequireAccess>
+          }
+        />
+        <Route
+          path="sales/:enquiryId/proposals/:proposalId"
+          element={
+            <RequireAccess page="sales">
+              <ProposalBuilderPage />
+            </RequireAccess>
+          }
+        />
         <Route
           path="customers"
           element={

@@ -162,6 +162,19 @@ const TONES = {
   'Quote expired': 'critical',
   Superseded: 'neutral',
 
+  // Sales — a deal's stage, and a proposal's status
+  'Deal new': 'active',
+  'Deal qualified': 'neutral',
+  'Deal proposal': 'warning',
+  'Deal contract': 'active',
+  'Deal deposit': 'warning',
+  'Deal booked': 'success',
+  'Deal lost': 'critical',
+  Opened: 'active',
+  Approved: 'success',
+  'Turned down': 'critical',
+  Withdrawn: 'neutral',
+
   // Yacht / offering lifecycle
   Draft: 'neutral',
   Active: 'success',
