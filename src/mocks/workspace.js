@@ -1,3 +1,4 @@
+import { enquiries, proposalTokens } from './sales'
 import { money } from '../domain/money'
 import { addDays, addMinutes, formatTime, zonedInstant } from '../domain/time'
 import { paymentSchedule } from '../domain/pricing'
@@ -2671,6 +2672,9 @@ export function createSeed() {
     crew,
     crewUnavailability,
     resources,
+    enquiries,
+    // The sample proposals' client links; connected, the booking service keeps them.
+    proposalTokens,
     maintenance,
     blackouts,
     serviceLog,
