@@ -404,7 +404,7 @@ rate, offerings have no base rate of their own, and the most specific rule is
 scored the API's way. A screen whose records are still loading, or failed to, shows
 `ModuleLoad` (`components/`) instead of an empty list — `waitingOn(state,
 modules)` in `api/source.js` says which. A section that works on bookings but
-isn't connected yet — the day sheet, check-in, Payments, the crew app, My Trips
+isn't connected yet — check-in, the manifest, the crew app, My Trips
 — is wrapped in `NotConnectedYet` (`components/`), which says so when connected
 instead of showing real bookings with actions that would only change the screen
 (`integration/PENDING.md` lists what each is waiting for). Calls go through one

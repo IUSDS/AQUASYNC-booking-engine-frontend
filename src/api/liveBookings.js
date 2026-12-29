@@ -1,7 +1,8 @@
 import { commit, getState } from './store'
 import { fail } from './audit'
-import { del, get, patch, post, put } from './http'
+import { del, get, newIdempotencyKey, patch, post, put } from './http'
 import { saveCustomerOnline } from './customers'
+import { recordPaymentOnline } from './livePayments'
 import { signPage } from './widgetPublic'
 import {
   BOOKING_QUOTE_NOTE,
@@ -34,8 +35,8 @@ import { listJoin } from '../lib/text'
  * signed. Either refusal leaves it on hold, and the operator is told what's
  * missing.
  *
- * Payments aren't connected yet: a booking keeps the money the service has
- * on its ledger, and is settled in the booking service for now.
+ * Payments and refunds are in api/livePayments.js, and moving a booking in
+ * api/reschedule.js.
  *
  * @typedef {import('./store').WorkspaceState} State
  * @typedef {State['bookings'][number]} Booking
@@ -307,9 +308,10 @@ async function compBooking(booking, made) {
  * (`purpose: booking`): it lapses in an hour and the quotes list leaves it
  * out. A comp is quoted free (`complimentary_reason`) when the service allows
  * this staff member to; otherwise it's booked at the quoted price and then
- * made free. A new customer is added first.
+ * made free. A new customer is added first. When the first instalment was taken
+ * with the booking (`taken`), it's recorded before the booking is confirmed.
  *
- * @param {import('./bookings').ManualBooking & { settlement: string }} input
+ * @param {import('./bookings').ManualBooking & { settlement: string, method?: string }} input
  * @returns {Promise<Result & { warning?: string }>}
  */
 export async function createBookingOnline(input) {
@@ -386,12 +388,13 @@ export async function createBookingOnline(input) {
  * the captain on, and confirm it unless it's meant to stay on hold.
  *
  * Confirming needs a payment review, and the operator's choice already says
- * what it is: nothing is paid when a booking is made, so "Confirm now" leaves
- * its payment pending, and a comp has nothing to pay.
+ * what it is: "Confirm now" leaves its payment pending, "Deposit taken now"
+ * records the money first, and a comp has nothing to pay. If the payment can't
+ * be recorded the booking stays on hold, rather than confirmed as paid.
  *
  * @param {Booking} booking
  * @param {any} made The API's answer, with the documents it issued.
- * @param {{ settlement: string, captainId?: string | null, captainOverride?: string }} input
+ * @param {{ settlement: string, captainId?: string | null, captainOverride?: string, method?: string, reference?: string }} input
  * @returns {Promise<{ warning?: string }>}
  */
 async function afterHold(booking, made, input) {
@@ -406,7 +409,20 @@ async function afterHold(booking, made, input) {
     return notes.length ? { warning: notes.join(' ') } : {}
   }
   /** @type {PaymentReview} */
-  const payment = input.settlement === 'comp' ? { status: 'payment_received', notes: 'Complimentary: nothing to pay.' } : { status: 'payment_pending', notes: 'Recorded when the booking was made: nothing paid yet.' }
+  let payment = input.settlement === 'comp' ? { status: 'payment_received', notes: 'Complimentary: nothing to pay.' } : { status: 'payment_pending', notes: 'Recorded when the booking was made: nothing paid yet.' }
+  if (input.settlement === 'taken') {
+    const { total, deposit } = booking.api.money
+    const amountCents = deposit > 0 ? Math.min(deposit, total) : total
+    if (amountCents > 0) {
+      const paid = await recordPaymentOnline(booking.id, { amountCents, method: input.method ?? 'card', date: '', reference: input.reference ?? '', note: '' }, newIdempotencyKey())
+      if (!paid.ok) {
+        const held = await afterHold(booking, made, { ...input, settlement: 'hold' })
+        const warning = `${booking.id} is on hold: its payment couldn’t be recorded (${lower(paid.error)}) Check its payments, record it there if it’s missing, then confirm the booking.`
+        return { warning: [warning, held.warning].filter(Boolean).join(' ') }
+      }
+    }
+    payment = { status: amountCents < total ? 'partially_paid' : 'payment_received', notes: 'Taken when the booking was made.' }
+  }
   const confirmed = await confirmBooking(booking.id, { captainId: input.captainId ?? null, captainOverride: input.captainOverride ?? '', payment })
   if (!confirmed.ok) notes.unshift(confirmed.error)
   return notes.length ? { warning: notes.join(' ') } : {}
@@ -480,7 +496,7 @@ export async function convertQuoteOnline(id, input) {
 
 /**
  * Mark a trip under way or finished. The dock's check-in isn't in the API,
- * so this is how a confirmed trip ends.
+ * so this is how a confirmed trip departs and ends.
  *
  * @param {string} id
  * @param {'in_progress' | 'completed'} status
@@ -524,8 +540,8 @@ export async function refundQuote(id, reason, signal) {
 
 /**
  * Cancel a booking. The API releases its seats, the yacht and its crew, and
- * says what the terms would refund; the refund itself is paid from the
- * booking service while payments aren't connected here.
+ * says what the terms would refund. Nothing is refunded by cancelling: staff pay
+ * it back and record it (`refundPaymentOnline`).
  *
  * @param {string} id
  * @param {{ reason: keyof typeof CANCEL_REASONS, note: string }} input
@@ -563,7 +579,7 @@ export async function updateContact(id, { name, email, phone }) {
 
 /**
  * Correct the guest details on a booking, or its notes. The trip itself —
- * date, yacht, party — moves by rescheduling, which isn't connected yet.
+ * date, yacht, party — moves by rescheduling (api/reschedule.js).
  *
  * @param {string} id
  * @param {{ name: string, email: string, phone: string, notes: string }} input

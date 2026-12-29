@@ -20,6 +20,7 @@ import { wordmarkParts } from '../../../lib/text'
  *   onOpenNotifications?: () => void,
  *   onOpenProfile?: () => void,
  *   onSwitchApp?: () => void,
+ *   onOpenAssistant?: () => void, Left out where there's no assistant.
  * }} props
  */
 export function ConsoleHeader({
@@ -28,6 +29,7 @@ export function ConsoleHeader({
   onOpenNotifications,
   onOpenProfile,
   onSwitchApp,
+  onOpenAssistant,
 }) {
   const { workspace } = useWorkspace()
   const primary = primaryNavForRole(role, workspace.modules)
@@ -77,6 +79,7 @@ export function ConsoleHeader({
       </nav>
 
       <div className="flex items-center gap-2 max-[920px]:ml-auto max-[600px]:gap-[5px]">
+        {onOpenAssistant && <HeaderTool icon="chat" label="Assistant" onClick={onOpenAssistant} />}
         <HeaderTool icon="grid" label="Switch application" onClick={onSwitchApp} />
         {role === 'Owner admin' && (
           <HeaderTool icon="settings" label="Settings" to="/settings" />

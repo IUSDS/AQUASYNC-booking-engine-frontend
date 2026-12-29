@@ -160,9 +160,6 @@ const NOT_IN_THE_API = new Set([
   'quoteEditing',
   // Booking flows and the book buttons and embeds that point at them — the booking service has no place for flows yet.
   'bookingFlows',
-  // In the API but not connected here yet (integration/PENDING.md): taking payments and refunds, and moving a booking.
-  'payments',
-  'reschedule',
 ])
 
 /**
@@ -245,6 +242,8 @@ const SCREENS = [
   ['/bookings', ['bookings', 'quotes', 'customers', 'yachts', 'offerings', 'tourTypes', 'crewRules', 'crew']],
   ['/bookings/new', ['offerings', 'yachts', 'tourTypes', 'customers', 'departures', 'rateCards', 'charges', 'discounts', 'addOns', 'policies', 'crewRules', 'crew']],
   ['/customers', ['customers', 'bookings', 'quotes']],
+  ['/payments', ['bookings', 'yachts', 'offerings']],
+  ['/day-sheet', ['yachts', 'tourTypes', 'bookings', 'offerings']],
   // The service's reports read on their own; occupancy and quote conversion are worked out from these.
   ['/reports', ['yachts', 'bookings', 'maintenance', 'quotes', 'offerings', 'tourTypes']],
 ]

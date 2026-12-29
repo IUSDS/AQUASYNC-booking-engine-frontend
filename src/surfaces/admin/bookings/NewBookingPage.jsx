@@ -18,6 +18,7 @@ import { liveQuestions } from '../../../domain/experiences'
 import { paymentSchedule, totalOf } from '../../../domain/pricing'
 import { createManualBooking } from '../../../api/bookings'
 import { createBookingOnline, previewPrice } from '../../../api/liveBookings'
+import { LEDGER_METHODS } from '../../../api/livePayments'
 import { CONNECTED, waitingOn } from '../../../api/source'
 import { ModuleLoad } from '../../../components/ModuleLoad'
 import { money } from '../../../domain/money'
@@ -35,10 +36,11 @@ const SETTLEMENTS = [
 ]
 
 /**
- * Connected, payments aren't taken here yet: a booking is confirmed with its
- * deposit due, or kept on hold until its agreement is signed.
+ * Connected: the first instalment is recorded as already taken, or the booking
+ * is confirmed with it due, or kept on hold until its agreement is signed.
  */
 const ONLINE_SETTLEMENTS = [
+  { value: 'taken', label: 'Deposit taken now', description: 'You’ve taken the first instalment on the terminal, in cash or by transfer. It’s recorded, then the booking is confirmed.' },
   { value: 'invoice', label: 'Confirm now', description: 'Confirmed if its documents and crew allow, with its payment recorded as pending: the deposit stays due until it’s paid.' },
   { value: 'hold', label: 'Hold the trip', description: 'The seats are taken now. Confirm it from the booking once the agreement is signed.' },
   { value: 'comp', label: 'Complimentary', description: 'No charge. A reason is required.' },
@@ -128,6 +130,7 @@ function NewBookingForm() {
   const [settlement, setSettlement] = useState(params.get('settlement') === 'quote' ? 'quote' : CONNECTED ? 'invoice' : 'card_by_phone')
   const [busy, setBusy] = useState(false)
   const [reference, setReference] = useState('')
+  const [method, setMethod] = useState('card')
   const [compReason, setCompReason] = useState('')
   const [expiresOn, setExpiresOn] = useState(addDays(today, 7))
   const [discountCode, setDiscountCode] = useState('')
@@ -220,6 +223,7 @@ function NewBookingForm() {
       notes,
       settlement: /** @type {any} */ (settlement),
       reference,
+      method,
       compReason,
       expiresOn,
       discountCode,
@@ -407,6 +411,22 @@ function NewBookingForm() {
                 <Field label="Receipt or terminal reference">
                   <Input value={reference} onChange={(e) => setReference(e.target.value)} autoComplete="off" />
                 </Field>
+              )}
+              {settlement === 'taken' && (
+                <div className="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1">
+                  <Field label="How was it paid?" required hint={summary?.split[0] ? `${formatMoney(summary.split[0].amount, { cents: true })} will be recorded as received.` : undefined}>
+                    <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+                      {Object.entries(LEDGER_METHODS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Receipt or transfer reference">
+                    <Input value={reference} maxLength={128} onChange={(e) => setReference(e.target.value)} autoComplete="off" />
+                  </Field>
+                </div>
               )}
               {settlement === 'comp' && (
                 <Field label="Why is this trip complimentary?" required>

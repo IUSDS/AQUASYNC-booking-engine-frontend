@@ -29,9 +29,11 @@ import { CustomerDialog } from './CustomerDialog'
 import { TagsDialog } from './CustomerDialogs'
 import { ConsentsTab } from './ConsentsTab'
 import { PrivacyTab } from './PrivacyTab'
+import { PaymentsTab } from './PaymentsTab'
 
 const TABS = [
   { path: '', label: 'Trips & quotes' },
+  { path: 'payments', label: 'Payments' },
   { path: 'notes', label: 'Notes' },
   { path: 'consents', label: 'Consents' },
   { path: 'privacy', label: 'Privacy' },
@@ -95,7 +97,7 @@ function Customer() {
     )
   }
   const erased = isErased(c)
-  const tabs = erased ? TABS.filter((t) => ERASED_TABS.includes(t.path)) : TABS.filter((t) => (t.path === 'consents' || t.path === 'history' ? canStore('customerProfile') : t.path === 'privacy' ? canStore('customerPrivacy') : true))
+  const tabs = erased ? TABS.filter((t) => ERASED_TABS.includes(t.path)) : TABS.filter((t) => (t.path === 'consents' || t.path === 'history' ? canStore('customerProfile') : t.path === 'privacy' ? canStore('customerPrivacy') : t.path === 'payments' ? CONNECTED : true))
   if (!tabs.some((t) => t.path === tab)) return <Navigate to={`/customers/${c.id}`} replace />
 
   const today = state.workspace.today
@@ -225,6 +227,7 @@ function Customer() {
           />
         </Panel>
       )}
+      {tab === 'payments' && <PaymentsTab customerId={c.id} first={first} state={state} />}
       {tab === 'notes' && (CONNECTED ? <ApiNotesTab customer={c} canEdit={perms.edit} /> : <NotesTab customer={c} canEdit={perms.edit} state={state} />)}
       {tab === 'consents' && <ConsentsTab customer={c} perms={perms} state={state} />}
       {tab === 'privacy' && <PrivacyTab customer={c} perms={perms} state={state} />}

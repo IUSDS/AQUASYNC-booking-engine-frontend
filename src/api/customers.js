@@ -623,3 +623,23 @@ export async function deleteCustomer(id) {
   commit((s) => ({ ...s, customers: s.customers.filter((x) => x.id !== id) }))
   return { ok: true }
 }
+
+/**
+ * Customers already on file who may be the same person — the same phone, or a
+ * very similar name — for a warning before a second record is made. The
+ * booking service only refuses the same email.
+ *
+ * @param {{ name: string, email: string, phone: string }} input
+ * @returns {Promise<{ id: string, name: string, contact: string, on: string }[]>} Empty when it can't be checked: a warning never stops a save.
+ */
+export async function possibleTwins({ name, email, phone }) {
+  const r = await get(`${PATH}/duplicates`, { query: { full_name: name.trim(), email: email.trim(), phone: phone.trim() } })
+  if (!r.ok) return []
+  const words = /** @type {Record<string, string>} */ ({ email: 'same email', phone: 'same phone', name: 'similar name' })
+  return (r.data?.candidates ?? []).slice(0, 3).map((/** @type {any} */ c) => ({
+    id: c.id,
+    name: c.full_name ?? '',
+    contact: [c.email, c.phone].filter(Boolean).join(' · '),
+    on: [c.matched_on].flat().map((/** @type {string} */ m) => words[m] ?? m).join(', '),
+  }))
+}

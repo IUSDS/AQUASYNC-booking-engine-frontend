@@ -6,6 +6,7 @@ import { SectionPlaceholder } from '../surfaces/admin/SectionPlaceholder'
 import { NAV_ITEMS } from '../surfaces/admin/layout/navigation'
 import { RequireAccess } from './RequireAccess'
 import { NotConnectedYet } from '../components/NotConnectedYet'
+import { CONNECTED } from '../api/source'
 
 /**
  * Route table for the Admin Console.
@@ -71,6 +72,8 @@ const CrewMemberPage = lazy(() =>
 )
 const CustomersPage = lazy(() => import('../surfaces/admin/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })))
 const CustomerPage = lazy(() => import('../surfaces/admin/customers/CustomerPage').then((m) => ({ default: m.CustomerPage })))
+const OnlinePaymentsPage = lazy(() => import('../surfaces/admin/payments/OnlinePaymentsPage').then((m) => ({ default: m.OnlinePaymentsPage })))
+const OnlineDaySheetPage = lazy(() => import('../surfaces/admin/daysheet/OnlineDaySheetPage').then((m) => ({ default: m.OnlineDaySheetPage })))
 const PaymentsPage = lazy(() => import('../surfaces/admin/payments/PaymentsPage').then((m) => ({ default: m.PaymentsPage })))
 const DocumentsPage = lazy(() => import('../surfaces/admin/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
 const DocumentTemplatePage = lazy(() =>
@@ -79,6 +82,7 @@ const DocumentTemplatePage = lazy(() =>
 const SignedCopyPage = lazy(() =>
   import('../surfaces/admin/documents/SignedCopyPage').then((m) => ({ default: m.SignedCopyPage })),
 )
+const OnlineIntegrationsPage = lazy(() => import('../surfaces/admin/integrations/OnlineIntegrationsPage').then((m) => ({ default: m.OnlineIntegrationsPage })))
 const IntegrationsPage = lazy(() =>
   import('../surfaces/admin/integrations/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })),
 )
@@ -301,9 +305,7 @@ export function AppRoutes() {
           path="day-sheet"
           element={
             <RequireAccess page="daysheet">
-              <NotConnectedYet section="The day sheet" why="Check-in, departure and return aren’t in the booking service yet. Mark a trip completed from its booking.">
-                <DaySheetPage />
-              </NotConnectedYet>
+              {CONNECTED ? <OnlineDaySheetPage /> : <DaySheetPage />}
             </RequireAccess>
           }
         />
@@ -311,7 +313,7 @@ export function AppRoutes() {
           path="day-sheet/check-in/:bookingId"
           element={
             <RequireAccess page="dock-checkin">
-              <NotConnectedYet section="Check-in" why="Check-in, departure and return aren’t in the booking service yet. Mark a trip completed from its booking.">
+              <NotConnectedYet section="Check-in" why="Checking guests in isn’t in the booking service yet. Mark a boat departed and returned from the day sheet." back={{ to: '/day-sheet', label: 'Go to the day sheet' }}>
                 <CheckInPage />
               </NotConnectedYet>
             </RequireAccess>
@@ -321,7 +323,7 @@ export function AppRoutes() {
           path="day-sheet/manifest/:bookingId"
           element={
             <RequireAccess page="dock-manifest">
-              <NotConnectedYet section="The manifest" why="Check-in, departure and return aren’t in the booking service yet. Mark a trip completed from its booking.">
+              <NotConnectedYet section="The manifest" why="The booking service keeps a party’s size, not each guest’s name. The day sheet lists every party sailing." back={{ to: '/day-sheet', label: 'Go to the day sheet' }}>
                 <ManifestPage />
               </NotConnectedYet>
             </RequireAccess>
@@ -512,9 +514,7 @@ export function AppRoutes() {
           path="payments/:view?"
           element={
             <RequireAccess page="payments">
-              <NotConnectedYet section="Payments" why="Payments, refunds and collections are kept in the booking service and will list here once they’re connected. Each booking shows what’s paid and what’s still due.">
-                <PaymentsPage />
-              </NotConnectedYet>
+              {CONNECTED ? <OnlinePaymentsPage /> : <PaymentsPage />}
             </RequireAccess>
           }
         />
@@ -548,7 +548,7 @@ export function AppRoutes() {
           path="integrations/:view?"
           element={
             <RequireAccess page="integrations">
-              <IntegrationsPage />
+              {CONNECTED ? <OnlineIntegrationsPage /> : <IntegrationsPage />}
             </RequireAccess>
           }
         />

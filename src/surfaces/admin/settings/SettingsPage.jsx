@@ -11,22 +11,31 @@ import { EmailView } from './EmailView'
 import { StaffView } from './StaffView'
 import { ApiKeysView } from './ApiKeysView'
 import { PlanView } from './PlanView'
+import { OnlineApiKeysView } from './OnlineApiKeysView'
+import { Notice } from '../../../ui/Notice'
+import { CONNECTED } from '../../../api/source'
 
-const VIEWS = [
+const ALL_VIEWS = [
   { path: '', label: 'Company', Component: CompanyView },
   { path: 'branding', label: 'Branding', Component: BrandingView },
   { path: 'domain', label: 'Domain', Component: DomainView },
   { path: 'email', label: 'Email & letterhead', Component: EmailView },
   { path: 'staff', label: 'Staff & roles', Component: StaffView },
-  { path: 'api-keys', label: 'API keys', Component: ApiKeysView },
+  { path: 'api-keys', label: 'API keys', Component: CONNECTED ? OnlineApiKeysView : ApiKeysView, live: true },
   { path: 'plan', label: 'Plan & modules', Component: PlanView },
   { path: 'history', label: 'History', Component: HistoryView },
 ]
+
+/** Connected, nothing changes these settings from here, so there's no history of it. */
+const VIEWS = ALL_VIEWS.filter((v) => !CONNECTED || v.path !== 'history')
 
 /**
  * Settings & branding (PRD §11.3 Screen 34, owner): the company's settings,
  * how its booking site looks and where it lives, who emails come from, who
  * can sign in and what they see, its API keys, and the plan's modules.
+ *
+ * Connected, only the API keys are the booking service's. It has no endpoints
+ * for the rest, so they show what the console is using and can't be changed.
  */
 export function SettingsPage() {
   const { view = '' } = useParams()
@@ -52,7 +61,19 @@ export function SettingsPage() {
           note: v.path === 'domain' && pendingDomain ? 'domain not live yet' : undefined,
         }))}
       />
-      <View state={state} />
+      {CONNECTED && !current.live ? (
+        <>
+          <Notice className="mb-5" title="These can’t be changed here yet">
+            The booking service has nowhere to keep them, so a change made here would be lost. They show what this console uses.
+          </Notice>
+          <fieldset disabled className="m-0 min-w-0 border-0 p-0">
+            <legend className="sr-only">{current.label}, read only</legend>
+            <View state={state} />
+          </fieldset>
+        </>
+      ) : (
+        <View state={state} />
+      )}
     </>
   )
 }

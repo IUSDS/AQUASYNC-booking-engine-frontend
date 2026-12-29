@@ -14,8 +14,9 @@ import { BOOKING_STATUS } from '../domain/status'
  *
  * The API's booking is leaner than the console's: a party size rather than
  * named guests by age, documents per booking rather than a waiver per guest,
- * and its money as a ledger total (`money.paid_cents`) — payments themselves
- * aren't read yet. What the console has no API source for is left empty, and
+ * and its money as a ledger total (`money.paid_cents`) — the payments and
+ * refunds behind it are read when they're shown (`api.ledger`, by
+ * api/livePayments.js). What the console has no API source for is left empty, and
  * the screens hide what they can't show (`guestList`, `noShow` in
  * api/source.js). The API's own fields ride along in `api`.
  *
@@ -301,14 +302,15 @@ const EVENT_WORDS = {
   PAYMENT_VOIDED: 'Payment voided',
   REFUND_RECORDED: 'Refund recorded',
   REFUND_VOIDED: 'Refund voided',
+  PAYMENT_REVIEWED: 'Payment checked',
   DOCUMENT_ISSUED: 'Document issued',
   DOCUMENT_SIGNED: 'Document signed',
   DOCUMENT_DECLINED: 'Document declined',
   DOCUMENT_VOIDED: 'Document voided',
 }
 
-/** @param {string | null | undefined} status */
-const statusWord = (status) => (status ? (BOOKING_STATUS[/** @type {keyof typeof BOOKING_STATUS} */ (STATUS_IN[status] ?? status)] ?? (status === 'cancelled' ? 'Cancelled' : status)) : '')
+/** The API's status in the console's words. @param {string | null | undefined} status */
+export const statusLabel = (status) => (status ? (BOOKING_STATUS[/** @type {keyof typeof BOOKING_STATUS} */ (STATUS_IN[status] ?? status)] ?? (status === 'cancelled' ? 'Cancelled' : status)) : '')
 
 /**
  * One timeline event as a history entry. Who did it is named when the actor
@@ -319,7 +321,7 @@ const statusWord = (status) => (status ? (BOOKING_STATUS[/** @type {keyof typeof
  */
 function eventFromApi(s, e) {
   const words = EVENT_WORDS[/** @type {keyof typeof EVENT_WORDS} */ (e.event)] ?? String(e.event ?? 'Change').replace(/_/g, ' ').toLowerCase()
-  const move = e.event === 'STATUS_CHANGED' && (e.from_status || e.to_status) ? ` · ${statusWord(e.from_status)} → ${statusWord(e.to_status)}` : ''
+  const move = e.event === 'STATUS_CHANGED' && (e.from_status || e.to_status) ? ` · ${statusLabel(e.from_status)} → ${statusLabel(e.to_status)}` : ''
   const actor = e.actor_id ? (s.staff.find((u) => u.id === e.actor_id)?.name ?? lookup(s).crew.get(e.actor_id)?.name ?? 'Staff') : 'System'
   return { id: e.id ?? `${e.event}-${e.occurred_at}`, at: apiInstant(e.occurred_at) ?? clockNow(), actor, action: `${words}${move}`, ...(e.detail ? { reason: String(e.detail) } : {}) }
 }
@@ -435,6 +437,7 @@ export function bookingFromApi(r, s, before) {
       documents: before?.api?.documents ?? null,
       crew: before?.api?.crew ?? false,
       timeline: before?.api?.timeline ?? false,
+      ledger: before?.api?.ledger ?? null,
     },
   })
 }

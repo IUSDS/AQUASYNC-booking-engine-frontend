@@ -35,6 +35,7 @@ A production build stops and names whatever is missing.
 | `ADMIN_API_KEY` | The same value as the backend project's `ADMIN_API_KEY`. Mark it Sensitive |
 | `VITE_COMPANY_ID` | The company's id in the backend's database: `be-co-kokomo` |
 | `CONSOLE_PASSWORD` | A long random password, at least 16 characters. Mark it Sensitive |
+| `WEBHOOK_API_KEY` | Optional. Opens Integrations (webhooks). Make it in the live console under Settings, API keys, so it belongs to this company; add it here and redeploy. Mark it Sensitive |
 | `CONSOLE_USER` | Optional. The user name in the prompt; `staff` if not set |
 
 Never name a secret `VITE_…`: those are written into the browser's files.

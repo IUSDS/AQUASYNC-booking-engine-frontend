@@ -247,6 +247,7 @@ const TONES = {
 
   // Payments — attempts, disputes, reconciliation (SDD §3.13)
   Captured: 'success',
+  Recorded: 'success',
   'Requires action': 'warning',
   Chargeback: 'critical',
   'Needs response': 'critical',
@@ -262,6 +263,9 @@ const TONES = {
   // Integrations — webhook deliveries and endpoints
   Delivered: 'success',
   Pending: 'neutral',
+  Sending: 'active',
+  Failed: 'critical',
+  'Switched off': 'critical',
   Retrying: 'warning',
   'Dead-lettered': 'critical',
   'Test failed': 'critical',

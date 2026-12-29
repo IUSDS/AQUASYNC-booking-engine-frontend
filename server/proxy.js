@@ -13,6 +13,9 @@ import { isOpenApi, refusal } from './gate.js'
  * too: whatever company id a browser sends, this deployment only ever reads
  * and writes its own.
  *
+ * Webhooks are opened by an API key of the company's own instead
+ * (`WEBHOOK_API_KEY`). It is added here for the same reason, on their paths only.
+ *
  * Guests' requests — the booking widget and document signing — go on without
  * a key or a company, as the API expects them.
  *
@@ -57,6 +60,7 @@ export async function forward(request, env) {
     if (!env.ADMIN_API_KEY || !env.VITE_COMPANY_ID) return problem(503, 'BACKEND_NOT_SET', 'This console isn’t connected to a booking service. Set ADMIN_API_KEY and VITE_COMPANY_ID and deploy again.')
     headers.set('X-Admin-Key', env.ADMIN_API_KEY)
     headers.set('X-Company-Id', env.VITE_COMPANY_ID)
+    if (env.WEBHOOK_API_KEY && /^\/v2\/webhooks(\/|$)/.test(url.pathname)) headers.set('X-Api-Key', env.WEBHOOK_API_KEY)
   }
 
   /** @type {http.IncomingMessage} */

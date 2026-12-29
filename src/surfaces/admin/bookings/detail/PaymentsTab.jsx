@@ -8,6 +8,7 @@ import { PriceBreakdown } from '../../../../components/PriceBreakdown'
 import { PaymentScheduleTracker } from '../../../../components/PaymentScheduleTracker'
 import { formatMoney } from '../../../../domain/money'
 import { isCaptured, isLive, isQuote, scheduleLines } from '../../../../domain/bookings'
+import { OnlineLedger } from './OnlineLedger'
 import { DECLINES } from '../../../../domain/payments'
 import { formatDateTime } from '../../../../domain/time'
 import { PAYMENT_METHODS } from '../../../../api/bookings'
@@ -79,23 +80,7 @@ export function PaymentsTab({ booking, view, state, perms, open }) {
         </Panel>
       </div>
 
-      {booking.api?.money && !isQuote(booking) && (
-        <Panel className="mt-5">
-          <PanelHead title="Payments" sub="As the booking service’s ledger has them. Payments are taken and refunded there until they’re connected here." />
-          <ul className="grid grid-cols-3 max-[700px]:grid-cols-1">
-            {[
-              ['Paid', formatMoney({ amount_cents: booking.api.money.paid, currency: booking.price.total.currency }, { cents: true })],
-              ['Balance', formatMoney({ amount_cents: Math.max(0, booking.api.money.balance), currency: booking.price.total.currency }, { cents: true })],
-              ['Deposit', booking.api.money.depositSatisfied ? 'Paid' : booking.api.money.deposit > 0 ? 'Not paid yet' : 'None asked'],
-            ].map(([label, value]) => (
-              <li key={label} className="border-line-soft/70 px-6 py-5 not-last:border-r max-[700px]:not-last:border-r-0 max-[700px]:not-last:border-b">
-                <span className="block text-xs text-muted">{label}</span>
-                <span className="mt-0.5 block text-sm font-medium tabular-nums">{value}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+      {booking.api?.money && !isQuote(booking) && <OnlineLedger key={booking.id} {...{ booking, view, state, perms, open }} />}
 
       {!booking.api && (
         <Panel className="mt-5">

@@ -71,6 +71,27 @@ test('a browser can’t choose the company or the key, and its password and cook
   assert.equal(seen[0].headers.cookie, undefined)
 })
 
+test('the webhook key goes to webhooks and nowhere else, and never comes from the browser', async () => {
+  env = { ...env, WEBHOOK_API_KEY: 'the-webhook-key' }
+  for (const path of ['/v2/webhooks', '/v2/webhooks/wh_1/deliveries?limit=50']) {
+    seen = []
+    await call(path, { headers: { ...signedIn, 'x-api-key': 'guess' } })
+    assert.equal(seen[0].headers['x-api-key'], 'the-webhook-key', path)
+  }
+  for (const path of ['/v2/bookings', '/v2/admin/api-keys', '/v2/webhooks-other', '/v2/public/widgets/wgt_1']) {
+    seen = []
+    await call(path, { headers: { ...signedIn, 'x-api-key': 'guess' } })
+    assert.equal(seen[0].headers['x-api-key'], undefined, path)
+  }
+  seen = []
+  assert.equal((await call('/v2/webhooks')).status, 401)
+  assert.equal(seen.length, 0)
+  // Not set up: the API says so itself, and the console explains.
+  env = { ...env, WEBHOOK_API_KEY: undefined }
+  await call('/v2/webhooks', { headers: { ...signedIn, 'x-api-key': 'guess' } })
+  assert.equal(seen[0].headers['x-api-key'], undefined)
+})
+
 test('guests reach the widget and signing without a password, and without the key', async () => {
   for (const path of ['/v2/public/widgets/wgt_1', '/v2/sign/token', '/health', '/health/ready']) {
     assert.equal((await call(path, { headers: { 'x-cart-token': 'c', 'x-company-id': 'someone-else' } })).status, 200, path)

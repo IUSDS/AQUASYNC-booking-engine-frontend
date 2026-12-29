@@ -7,14 +7,16 @@ import { NoShowDialog } from './NoShowDialog'
 import { QuoteComposerDialog } from './QuoteComposerDialog'
 import { ConvertQuoteDialog } from './ConvertQuoteDialog'
 import { AnswerRequestDialog } from './AnswerRequestDialog'
-import { BookingDetailsDialog, CancelOnlineDialog, CompleteTripDialog, ConfirmBookingDialog, ConvertQuoteOnlineDialog, PriceLinesDialog } from './OnlineDialogs'
+import { BookingDetailsDialog, CancelOnlineDialog, CompleteTripDialog, ConfirmBookingDialog, ConvertQuoteOnlineDialog, DepartDialog, PriceLinesDialog } from './OnlineDialogs'
+import { PaymentCheckDialog, RecordPaymentOnlineDialog, RefundOnlineDialog, VoidEntryDialog } from './MoneyDialogs'
+import { PartyOnlineDialog, RescheduleOnlineDialog } from './RescheduleOnlineDialog'
 import { CONNECTED } from '../../../../api/source'
 
 const DIALOGS = {
-  payment: RecordPaymentDialog,
+  payment: CONNECTED ? RecordPaymentOnlineDialog : RecordPaymentDialog,
   cancel: CONNECTED ? CancelOnlineDialog : CancelDialog,
-  rebook: RebookDialog,
-  party: PartyDialog,
+  rebook: CONNECTED ? RescheduleOnlineDialog : RebookDialog,
+  party: CONNECTED ? PartyOnlineDialog : PartyDialog,
   crew: AssignCrewDialog,
   accept: RecordAcceptanceDialog,
   release: WithdrawCrewDialog,
@@ -22,11 +24,16 @@ const DIALOGS = {
   quote: QuoteComposerDialog,
   convert: CONNECTED ? ConvertQuoteOnlineDialog : ConvertQuoteDialog,
   request: AnswerRequestDialog,
-  // The booking service's own steps: confirming a held booking, ending a trip, its details and price.
+  // The booking service's own steps: confirming a held booking, its departure and end, its details and price.
   confirm: ConfirmBookingDialog,
+  depart: DepartDialog,
   complete: CompleteTripDialog,
   details: BookingDetailsDialog,
   prices: PriceLinesDialog,
+  // Its ledger: a refund, a row entered by mistake, and where the payment stands.
+  refund: RefundOnlineDialog,
+  void: VoidEntryDialog,
+  check: PaymentCheckDialog,
 }
 
 /**

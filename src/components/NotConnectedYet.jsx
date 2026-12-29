@@ -6,7 +6,7 @@ import { CONNECTED } from '../api/source'
 
 /**
  * Connected, a section that works on bookings but isn't connected to the
- * booking service yet — the day sheet, payments, the crew app, My Trips —
+ * booking service yet — check-in, the manifest, the crew app, My Trips —
  * says so instead of showing real bookings with actions that would only
  * change this screen. On the sample workspace it's the section itself.
  * integration/PENDING.md lists what each is waiting for.

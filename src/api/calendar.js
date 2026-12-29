@@ -278,6 +278,23 @@ export async function buildSchedule(id) {
   return { ok: true, id, built: { created: d.created ?? 0, skipped: d.skipped ?? 0, conflicted: d.conflicted ?? 0, blocked: d.blocked ?? 0 } }
 }
 
+/**
+ * What building a schedule now would do, date by date, without doing it.
+ *
+ * @param {string} id
+ * @returns {Promise<{ ok: true, from: string, to: string, items: { date: string, startsAt: string | null, outcome: 'created' | 'skipped' | 'conflicted' | 'blocked', reason: string }[] } | { ok: false, error: string }>}
+ */
+export async function previewSchedule(id) {
+  const r = await post(`/v2/admin/schedule-templates/${id}/preview`, undefined)
+  if (!r.ok) return r
+  return {
+    ok: true,
+    from: r.data?.window_starts_on ?? '',
+    to: r.data?.window_ends_on ?? '',
+    items: (r.data?.items ?? []).map((/** @type {any} */ i) => ({ date: i.local_date, startsAt: apiInstant(i.starts_at) ?? null, outcome: i.outcome, reason: i.reason ?? '' })),
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Slots (PRD Screen 12) — holds live in api/holds.js
 --------------------------------------------------------------------------- */

@@ -96,6 +96,7 @@ export function BookingActions({ booking, view, state, perms, open }) {
 
   if (CONNECTED && booking.api?.kind === 'booking' && perms.operate) {
     if (booking.status === 'held') actions.push({ key: 'confirm', label: 'Confirm booking', icon: 'check', tone: 'primary', onClick: () => open('confirm') })
+    if (booking.status === 'confirmed' && days <= 0) actions.push({ key: 'depart', label: 'Mark departed', icon: 'ship', onClick: () => open('depart') })
     if ((booking.status === 'confirmed' || booking.status === 'in_progress') && days <= 0) {
       actions.push({ key: 'complete', label: 'Mark completed', icon: 'check', onClick: () => open('complete') })
     }
@@ -103,6 +104,10 @@ export function BookingActions({ booking, view, state, perms, open }) {
       actions.push({ key: 'details', label: 'Guest details & notes', icon: 'person', onClick: () => open('details') })
       actions.push({ key: 'prices', label: 'Change the price', icon: 'money', onClick: () => open('prices') })
     }
+  }
+
+  if (booking.api?.kind === 'booking' && booking.cancellation && booking.api.money.paid > 0 && perms.recordPayment) {
+    actions.push({ key: 'refund', label: 'Record a refund', icon: 'money', onClick: () => open('refund') })
   }
 
   if (isLive(booking)) {

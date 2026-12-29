@@ -10,6 +10,8 @@ import { headlineCertificate, hoursLabel, priorityLabel } from '../../../../doma
 import { formatDateTime } from '../../../../domain/time'
 import { assignCrew, proposeCrew, recordResponse } from '../../../../api/crew'
 import { CONNECTED } from '../../../../api/source'
+import { readCandidates } from '../../../../api/crewCandidates'
+import { useReport } from '../../reports/useReport'
 
 /**
  * Choose who fills a role (PRD §11.3 Screen 25, §13.6) — from the booking or
@@ -23,7 +25,8 @@ import { CONNECTED } from '../../../../api/source'
  *
  * Connected, a booking from the booking service is offered at once from
  * either place — the service keeps no drafts — and the offer is recorded
- * there; it doesn't message crew yet, so the operator tells them.
+ * there; it doesn't message crew yet, so the operator tells them. The service's
+ * own word on who can take the trip replaces the console's once it's in.
  *
  * @param {{
  *   state: import('../../../../api/store').WorkspaceState,
@@ -41,9 +44,17 @@ export function AssignDialog({ state, booking, role, replaces = null, mode, onCl
   const [busy, setBusy] = useState(/** @type {string | null} */ (null))
   const l = lookup(state)
   const yacht = l.yachts.get(booking.yachtId)
-  const candidates = crewCandidates(state, tripFor(booking, role)).filter((c) => c.person.id !== replaces?.crewId)
-  const needsReason = Boolean(replaces && replaces.state !== 'proposed')
   const online = CONNECTED && Boolean(booking.api)
+  const { data } = useReport(readCandidates, online ? { uuid: booking.api.id, role } : null)
+  const said = /** @type {Record<string, { ok: boolean, problem: string, priority: number | null }>} */ (data ?? {})
+  const candidates = crewCandidates(state, tripFor(booking, role))
+    .filter((c) => c.person.id !== replaces?.crewId)
+    .map((c) => {
+      const s = said[c.person.id]
+      return s ? { ...c, ok: s.ok, priority: s.priority ?? c.priority, problems: s.ok ? [] : c.problems.length ? c.problems : [s.problem] } : c
+    })
+    .sort((a, b) => Number(b.ok) - Number(a.ok) || (a.priority ?? 99) - (b.priority ?? 99) || a.person.name.localeCompare(b.person.name))
+  const needsReason = Boolean(replaces && replaces.state !== 'proposed')
   const proposing = mode === 'propose' && !replaces && !online
 
   const choose = async (/** @type {string} */ crewId, /** @type {string} */ name) => {

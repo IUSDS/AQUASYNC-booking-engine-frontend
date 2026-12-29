@@ -116,6 +116,26 @@ export function ConfirmBookingDialog({ booking, state, onClose, onDone }) {
 }
 
 /**
+ * A confirmed trip that has left the dock.
+ *
+ * @param {import('./types').OpenDialogProps} props
+ */
+export function DepartDialog({ booking, onClose, onDone }) {
+  return (
+    <ReasonDialog
+      title={`Mark ${booking.id} departed?`}
+      notice="The trip is recorded as under way. It can’t go back to confirmed; mark it completed when the boat returns."
+      label=""
+      askReason={false}
+      confirmLabel="Mark departed"
+      onConfirm={() => setTripStatus(booking.id, 'in_progress')}
+      onClose={onClose}
+      onDone={() => onDone(`${booking.id} marked departed`)}
+    />
+  )
+}
+
+/**
  * A trip that has sailed, marked finished — the dock's check-in and return
  * aren't in the booking service, so this is how a trip ends.
  *
@@ -138,12 +158,12 @@ export function CompleteTripDialog({ booking, onClose, onDone }) {
 
 /**
  * Cancel a booking (PRD §13.8). The booking service frees the seats, the
- * yacht and the crew, and says what the terms would refund — paying it back
- * happens in the booking service while payments aren't connected here.
+ * yacht and the crew, and says what the terms would refund. If that's
+ * something, recording the refund opens next.
  *
  * @param {import('./types').OpenDialogProps} props
  */
-export function CancelOnlineDialog({ booking, view, onClose, onDone }) {
+export function CancelOnlineDialog({ booking, view, onClose, onDone, onOpen }) {
   const [reason, setReason] = useState(/** @type {keyof typeof CANCEL_REASONS} */ ('customer_request'))
   const [note, setNote] = useState('')
   const [error, setError] = useState(/** @type {string | null} */ (null))
@@ -165,11 +185,10 @@ export function CancelOnlineDialog({ booking, view, onClose, onDone }) {
     const result = await cancelBookingOnline(booking.id, { reason, note })
     setBusy(false)
     if (!result.ok) return setError(result.error)
-    onDone(
-      result.refund && result.refund.amount_cents > 0
-        ? `${booking.id} cancelled · ${formatMoney(result.refund, { cents: true })} to refund from the booking service`
-        : `${booking.id} cancelled`,
-    )
+    const due = result.refund && result.refund.amount_cents > 0 ? result.refund : null
+    const asCredit = refund?.ok && refund.asCredit
+    if (due && !asCredit) return onOpen('refund', { amountCents: due.amount_cents })
+    onDone(due ? `${booking.id} cancelled · ${formatMoney(due, { cents: true })} due as credit` : `${booking.id} cancelled`)
   }
 
   return (
@@ -203,7 +222,13 @@ export function CancelOnlineDialog({ booking, view, onClose, onDone }) {
         {refund?.ok ? (
           <Notice title={refund.refundable.amount_cents > 0 ? `${formatMoney(refund.refundable, { cents: true })} refundable` : 'Nothing to refund'}>
             {refund.paid.amount_cents > 0
-              ? `${formatMoney(refund.paid, { cents: true })} has been paid. ${refund.detail} ${refund.refundable.amount_cents > 0 ? `The refund${refund.asCredit ? ', as credit,' : ''} is paid from the booking service — payments aren’t connected here yet.` : ''}`
+              ? `${formatMoney(refund.paid, { cents: true })} has been paid. ${refund.detail} ${
+                  refund.refundable.amount_cents === 0
+                    ? ''
+                    : refund.asCredit
+                      ? 'The terms give it as credit, which can’t be issued from here yet.'
+                      : 'You can record the refund as soon as the booking is cancelled.'
+                }`
               : 'Nothing has been paid on this booking.'}
           </Notice>
         ) : refund ? (

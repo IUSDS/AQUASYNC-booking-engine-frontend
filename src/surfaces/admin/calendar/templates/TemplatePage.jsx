@@ -24,7 +24,7 @@ import { seasonLabel } from '../../../../domain/offerings'
 import { TEMPLATE_STATUS, WEEKDAYS, departureCoordinates, recurrenceLabel } from '../../../../domain/slots'
 import { addDays, formatCalendarDate, formatClock, formatDateTime, formatDuration, formatTime } from '../../../../domain/time'
 import { tripMinutes } from '../../../../domain/experiences'
-import { buildSchedule, deleteTemplate, saveTemplate, setTemplateStatus } from '../../../../api/calendar'
+import { buildSchedule, deleteTemplate, previewSchedule, saveTemplate, setTemplateStatus } from '../../../../api/calendar'
 import { CONNECTED, canStore, loadState } from '../../../../api/source'
 import { ModuleLoad } from '../../../../components/ModuleLoad'
 import { calendarPermissions } from '../permissions'
@@ -82,6 +82,8 @@ function TemplateEditor({ templateId }) {
   const [pausing, setPausing] = useState(/** @type {'paused' | 'archived' | null} */ (null))
   const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Connected: what the booking service says building now would do.
+  const [dryRun, setDryRun] = useState(/** @type {Extract<Awaited<ReturnType<typeof previewSchedule>>, { ok: true }> | null} */ (null))
 
   if (!isNew && !template) {
     return (
@@ -96,6 +98,7 @@ function TemplateEditor({ templateId }) {
   const set = (/** @type {Partial<typeof draft>} */ patch) => {
     setDraft((d) => ({ ...d, ...patch }))
     setError(null)
+    setDryRun(null)
   }
   const offerings = templateOfferings(state)
   const offering = lookup(state).resolvedOfferings.get(draft.offeringId) ?? null
@@ -168,7 +171,17 @@ function TemplateEditor({ templateId }) {
     const result = await buildSchedule(template.id)
     setBusy(false)
     if (!result.ok) return setError(result.error)
+    setDryRun(null)
     toast(`${template.name} · ${result.built ? builtLabel(result.built) : 'built'}`)
+  }
+  const check = async () => {
+    if (!template) return
+    setBusy(true)
+    const result = await previewSchedule(template.id)
+    setBusy(false)
+    if (!result.ok) return setError(result.error)
+    setError(null)
+    setDryRun(result)
   }
   const resume = async () => {
     if (!template) return
@@ -556,10 +569,18 @@ function TemplateEditor({ templateId }) {
                     {busy ? 'Saving…' : 'Save changes'}
                   </Button>
                 )}
+                {dryRun && !dirty && <DryRun run={dryRun} timeZone={tz} />}
                 {canEdit && !dirty && template.status === 'active' && (
-                  <Button variant="primary" className="w-full" onClick={build} disabled={busy}>
-                    {busy ? 'Building…' : 'Build departures now'}
-                  </Button>
+                  <>
+                    {!dryRun && (
+                      <Button className="w-full" onClick={check} disabled={busy}>
+                        {busy ? 'Working…' : 'See what it would build'}
+                      </Button>
+                    )}
+                    <Button variant="primary" className="w-full" onClick={build} disabled={busy}>
+                      {busy ? 'Working…' : 'Build departures now'}
+                    </Button>
+                  </>
                 )}
               </PanelBody>
             </Panel>
@@ -735,4 +756,47 @@ function builtLabel(b) {
     b.blocked ? `${b.blocked} blocked or out of season` : null,
   ]
   return parts.filter(Boolean).join(' · ')
+}
+
+const OUTCOMES = /** @type {const} */ ([
+  ['created', 'New departures'],
+  ['skipped', 'Already there'],
+  ['conflicted', 'Skipped: the yacht is already out'],
+  ['blocked', 'Blocked or out of season'],
+])
+
+/**
+ * What the booking service says building now would do, before it's done.
+ *
+ * @param {{ run: { from: string, to: string, items: { date: string, startsAt: string | null, outcome: string, reason: string }[] }, timeZone: string }} props
+ */
+function DryRun({ run, timeZone }) {
+  const groups = OUTCOMES.map(([key, label]) => ({ key, label, rows: run.items.filter((i) => i.outcome === key) })).filter((g) => g.rows.length)
+  return (
+    <div className="grid gap-3 text-[13px]" aria-live="polite">
+      <p className="font-medium">
+        {formatCalendarDate(run.from, 'medium')} to {formatCalendarDate(run.to, 'medium')}
+      </p>
+      {groups.length ? (
+        groups.map((g) => (
+          <details key={g.key} open={g.key === 'created' && g.rows.length <= 10}>
+            <summary className="cursor-pointer">
+              {g.label} · {g.rows.length}
+            </summary>
+            <ul className="mt-1.5 grid max-h-[220px] gap-1 overflow-y-auto pl-4 text-ink-soft">
+              {g.rows.map((i, n) => (
+                <li key={`${i.date}-${n}`}>
+                  {formatCalendarDate(i.date, 'weekday')}
+                  {i.startsAt && ` · ${formatTime(i.startsAt, timeZone)}`}
+                  {i.reason && g.key !== 'created' && <span className="text-muted"> · {i.reason}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))
+      ) : (
+        <p className="text-muted">There’s nothing to build in these dates.</p>
+      )}
+    </div>
+  )
 }

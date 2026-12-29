@@ -18,6 +18,8 @@ import { DepartureScheduleCard } from './components/DepartureScheduleCard'
 import { FleetInView } from './components/FleetInView'
 import { LocationsBand } from './components/LocationsBand'
 import { OutboxDialog } from './components/OutboxDialog'
+import { UpkeepPanel } from './components/UpkeepPanel'
+import { CONNECTED } from '../../../api/source'
 import {
   dashboardSummary,
   fleetInView,
@@ -157,9 +159,11 @@ export function DashboardPage() {
         />
       </Panel>
 
+      {CONNECTED && canAccess(state.session.role, 'fleet') && <UpkeepPanel state={state} />}
+
       <div className="mt-[19px] flex flex-wrap items-center justify-between gap-[15px] text-[11px] text-faint">
         <span>
-          Sample workspace · All departure times in {zone}
+          {CONNECTED ? '' : 'Sample workspace · '}All departure times in {zone}
         </span>
         <button type="button" onClick={openApps} className="text-[11px] text-muted hover:text-accent hover:underline">
           Explore customer & crew apps

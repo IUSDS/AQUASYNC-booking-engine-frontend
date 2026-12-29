@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { ConsoleHeader } from './ConsoleHeader'
 import { ConsoleFooter } from './ConsoleFooter'
@@ -18,6 +18,8 @@ import { COMPANY_ID, CONNECTED, LIVE_MODULES, loadConnected, screenModules } fro
 import { listJoin } from '../../../lib/text'
 import { QUICK_VIEW, QUICK_VIEW_TAB } from '../../../hooks/useBookingQuickView'
 import { BookingQuickView } from '../bookings/BookingQuickView'
+
+const AssistantPanel = lazy(() => import('../assistant/AssistantPanel').then((m) => ({ default: m.AssistantPanel })))
 
 /** How often lapsed checkout holds are released — well inside a minute, so the calendar is never visibly behind. */
 const HOLD_SWEEP_MS = 15000
@@ -48,10 +50,14 @@ export function ConsoleLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [appsOpen, setAppsOpen] = useState(false)
+  // Once opened it stays mounted, so closing it doesn't lose the conversation.
+  const [assistant, setAssistant] = useState(/** @type {'unused' | 'open' | 'closed'} */ ('unused'))
   const { session } = useWorkspace()
   const { pathname, search } = useLocation()
   const params = new URLSearchParams(search)
   const quickView = params.get(QUICK_VIEW)
+  // It reads every record the office has, so it's for the roles that see them all.
+  const hasAssistant = CONNECTED && (session.role === 'Owner admin' || session.role === 'Ops')
 
   useEffect(() => {
     const sweep = () => sweepHolds(clockNow())
@@ -89,6 +95,7 @@ export function ConsoleLayout() {
           onOpenMenu={() => setMenuOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
           onSwitchApp={() => setAppsOpen(true)}
+          onOpenAssistant={hasAssistant ? () => setAssistant(assistant === 'open' ? 'closed' : 'open') : undefined}
         />
 
         <ConnectionBanner />
@@ -101,11 +108,17 @@ export function ConsoleLayout() {
           </Suspense>
         </main>
 
-        <ConsoleFooter note={CONNECTED ? `Connected to the booking service as ${COMPANY_ID} · Live: ${listJoin(Object.values(LIVE_MODULES).map((m) => m.toLowerCase()))} · Other sections start empty and aren’t saved yet` : undefined} />
+        <ConsoleFooter note={CONNECTED ? `Connected to the booking service as ${COMPANY_ID} · Live: ${listJoin(Object.values(LIVE_MODULES).map((m) => m.toLowerCase()))} · Payments, the day sheet, webhooks and API keys are read as you open them` : undefined} />
       </div>
 
       {/* A booking opened over whatever page is showing — see hooks/useBookingQuickView.js. */}
       {quickView && <BookingQuickView bookingId={quickView} tab={params.get(QUICK_VIEW_TAB) ?? ''} />}
+
+      {hasAssistant && assistant !== 'unused' && (
+        <Suspense fallback={null}>
+          <AssistantPanel open={assistant === 'open'} onClose={() => setAssistant('closed')} />
+        </Suspense>
+      )}
 
       <SectionMenu open={menuOpen} onClose={() => setMenuOpen(false)} role={session.role} />
       <ProfileMenu open={profileOpen} onClose={() => setProfileOpen(false)} />
