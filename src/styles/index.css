@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* The broker console preview has its own build, so its classes stay out of this one. */
+@source not '../../broker';
 
 /* ---------------------------------------------------------------------------
    Fonts — self-hosted variable subsets (latin only).

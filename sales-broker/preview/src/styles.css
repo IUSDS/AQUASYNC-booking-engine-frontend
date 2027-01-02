@@ -1,0 +1,26 @@
+@import '../../../src/styles/index.css';
+@source '../../../src/ui';
+@source './**/*.{js,jsx}';
+@source '../index.html';
+
+/* A row that opens something behaves like a link everywhere in the preview. */
+.lift {
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.lift:hover {
+  box-shadow: 0 10px 28px -14px rgb(24 37 56 / 0.35);
+}
+.dropping {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -4px;
+}
+/* Sea state on the closing-dates chart: open water between today and the last closing. */
+.course {
+  background:
+    radial-gradient(ellipse at 85% 0%, #35547f 0%, transparent 55%),
+    var(--color-deep);
+}
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hairline) transparent;
+}
